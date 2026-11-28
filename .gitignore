@@ -1,0 +1,15 @@
+# Cargo
+/target
+**/*.rs.bk
+*.pdb
+**/mutants.out*/
+
+# Local strategy and specification work, as in openadr, eebus and sepa: internal, never published.
+# The Shapeshifter specification and XSDs fetched for reference live under concepts/reference/.
+/concepts/
+/specs/
+/.specify/
+/.claude/
+/.agents/skills/speckit-*/
+
+.DS_Store
