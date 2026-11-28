@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+
+{% block structured_data %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "uftp",
+  "alternateName": "uftp — UFTP 3.1 in Rust",
+  "url": {{ config.base_url | json_encode | safe }},
+  "description": {{ config.description | json_encode | safe }},
+  "inLanguage": {{ config.default_language | json_encode | safe }}
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "uftp",
+  "description": {{ config.description | json_encode | safe }},
+  "url": {{ config.base_url | json_encode | safe }},
+  "codeRepository": {{ config.extra.repository | json_encode | safe }},
+  "downloadUrl": {{ config.extra.crate | json_encode | safe }},
+  "programmingLanguage": "Rust",
+  "runtimePlatform": "Rust 1.96+",
+  "license": "Apache-2.0 OR MIT",
+  "isAccessibleForFree": true,
+  "keywords": "UFTP, USEF Flex Trading Protocol, Shapeshifter, LF Energy, flexibility market, DSO, aggregator, congestion management, FlexRequest, FlexOffer, FlexOrder, Rust, Ed25519, libsodium"
+}
+</script>
+{% endblock structured_data %}
+
+{% block content %}
+<section class="hero">
+  <div class="wrap">
+    <p class="eyebrow">UFTP 3.1 · Shapeshifter · Rust · Apache-2.0 OR MIT</p>
+    <h1>The USEF Flex Trading Protocol in Rust — every message, signed and checked.</h1>
+    <p class="lede">
+      Trade grid flexibility between distribution system operators and aggregators: all 26
+      messages of UFTP 3.1, CS1 signatures, DST-correct ISPs, and a receiver that answers the
+      way the specification says. Tested against LF Energy's own reference library.
+    </p>
+    <p class="cta">
+      <a class="button primary" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Get started</a>
+      <a class="button" href="{{ get_url(path='@/docs/_index.md') | safe }}">Documentation</a>
+    </p>
+    <div class="install">
+      <code>cargo add uftp</code>
+    </div>
+  </div>
+</section>
+
+<section class="wrap prose">
+  <h2>What UFTP is for</h2>
+  <p>
+    When a feeder is about to overload, a distribution system operator (<strong>DSO</strong>)
+    can upgrade the cable, or pay someone to use less power at the right time. UFTP is the
+    protocol for the second: the DSO sends a <em>FlexRequest</em> for a congestion point, an
+    aggregator (<strong>AGR</strong>) that controls batteries, heat pumps or chargers there
+    answers with a <em>FlexOffer</em>, the DSO orders it, and a monthly <em>FlexSettlement</em>
+    pays for what was delivered. A Common Reference Operator (<strong>CRO</strong>) keeps the
+    register of who is connected where.
+  </p>
+  <p>
+    UFTP was written by the USEF Foundation; since version 3 it is maintained by LF Energy as
+    Shapeshifter. Every message is XML, signed with Ed25519, and posted over HTTPS.
+    <a href="{{ get_url(path='@/docs/what-is-uftp.md') | safe }}">The protocol in ten minutes →</a>
+  </p>
+</section>
+
+<section class="wrap">
+  <h2>Built for the parts that go wrong</h2>
+  <div class="cards">
+    <article class="card">
+      <h3>Two ways to say no</h3>
+      <p>Bad XML or a bad signature gets an HTTP status. A valid message that breaks a rule gets 200 and a signed Rejected response, with the specification's reason.</p>
+      <a href="{{ get_url(path='@/docs/receiving.md') | safe }}">Receiving →</a>
+    </article>
+    <article class="card">
+      <h3>One receive call</h3>
+      <p><code>Endpoint::receive</code> verifies, decodes and checks the rules, the market, the clock, the outbox and replays, in that order.</p>
+      <a href="{{ get_url(path='@/docs/receiving.md') | safe }}#the-pipeline">The pipeline →</a>
+    </article>
+    <article class="card">
+      <h3>Checked against the reference</h3>
+      <p>In CI, LF Energy's Java library verifies and re-signs every type uftp writes, and its 39 validators judge 51 rule cases next to uftp.</p>
+      <a href="{{ get_url(path='@/docs/interoperability.md') | safe }}">Interoperability →</a>
+    </article>
+    <article class="card">
+      <h3>Refusals you can log</h3>
+      <p>Every refusal is one sentence: what is wrong, where, and which rule. Received text in it is escaped and bounded.</p>
+      <a href="{{ get_url(path='@/docs/rejections.md') | safe }}">Rejections →</a>
+    </article>
+  </div>
+</section>
+
+<section class="wrap prose">
+  <h2>A FlexRequest, sealed and opened</h2>
+  {%- filter markdown(inline=false) | safe %}
+```rust
+use uftp::*;
+
+// The DSO asks for 500 kW less consumption tomorrow, 17:00–19:00 (ISPs 69–76).
+let meta = Metadata::new(dso_domain, agr_domain, now, new_id());
+let header = FlexHeader::new(meta, "Europe/Amsterdam".parse()?, day, congestion_point);
+let isps = vec![FlexRequestIsp::requested(IspSpan::new(69, 8)?, -500_000, 0)];
+let request = FlexRequest::new(header, expires, isps);
+let document = seal(&request.into(), Role::Dso, &dso_key)?.to_xml();   // what it POSTs
+
+// The aggregator receives it: every check, in the order the protocol needs.
+match endpoint.receive(document.as_bytes(), now, directory.lookup()) {
+    Ok(opened) => { /* offer, or answer */ }
+    Err(e) => if let Some(answer) = e.response(new_id(), now) { /* seal and send */ },
+}
+```
+  {% endfilter %}
+  <p>
+    The library does no I/O: ids, clocks and keys come from you, and the network is yours.
+    With the <code>http</code> feature it maps onto the <code>http</code> crate's types, so a
+    handler in axum, hyper or any framework on <code>http</code> 1.x is a few lines.
+  </p>
+  <p><a class="more" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Walk through it →</a></p>
+</section>
+
+<section class="wrap prose closing">
+  <h2>Start here</h2>
+  <ul class="next">
+    <li><a href="{{ get_url(path='@/docs/getting-started.md') | safe }}"><strong>Getting started</strong></a> — a signed FlexRequest, opened and answered.</li>
+    <li><a href="{{ get_url(path='@/docs/what-is-uftp.md') | safe }}"><strong>What UFTP is</strong></a> — roles, messages, ISPs and the trade cycle, if the protocol is new to you.</li>
+    <li><a href="{{ get_url(path='@/docs/receiving.md') | safe }}"><strong>Receiving</strong></a> — the pipeline, HTTP, the outbox and replays.</li>
+    <li><a href="{{ get_url(path='@/docs/interoperability.md') | safe }}"><strong>Interoperability</strong></a> — what the reference library accepts, and its known bugs.</li>
+    <li><a href="{{ get_url(path='@/docs/specification-notes.md') | safe }}"><strong>Specification notes</strong></a> — where the XSDs and the text disagree, and what uftp does.</li>
+    <li><a href="{{ get_url(path='@/docs/security.md') | safe }}"><strong>Security</strong></a> — what is verified before anything is parsed.</li>
+  </ul>
+</section>
+{% endblock content %}

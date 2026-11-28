@@ -1,18 +1,45 @@
 [package]
 name = "uftp"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.96"
 license = "Apache-2.0 OR MIT"
-description = "USEF Flex Trading Protocol (UFTP, LF Energy Shapeshifter) in Rust: messages, signing and flows between DSOs and aggregators. Not the UDP multicast file-transfer tool."
+description = "UFTP 3.1, the USEF Flex Trading Protocol (LF Energy Shapeshifter), in Rust: all 26 messages, CS1 signing and a receive pipeline for DSOs and aggregators."
 repository = "https://github.com/hupe1980/uftp"
+homepage = "https://hupe1980.github.io/uftp/"
+documentation = "https://docs.rs/uftp"
 readme = "README.md"
 keywords = ["uftp", "shapeshifter", "flexibility", "energy", "smart-grid"]
-categories = ["encoding", "network-programming"]
+categories = ["encoding", "network-programming", "cryptography"]
 authors = ["The uftp contributors"]
-exclude = ["concepts/", "specs/", ".specify/", ".agents/", ".claude/", ".github/"]
+exclude = ["concepts/", "specs/", ".specify/", ".agents/", ".claude/", ".cargo/", ".gitignore", ".github/", "fuzz/", "interop/", "site/", "tests/", "xsd/", "justfile"]
 
 [dependencies]
+base64 = "0.23"
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+http = { version = "1", optional = true }
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+quick-xml = "0.42"
+rust_decimal = { version = "1.43", default-features = false, features = ["std"] }
+uuid = { version = "1", default-features = false, features = ["std"] }
+zeroize = "1.9"
+
+[features]
+# `uftp::http`: the Appendix 4 mapping onto the `http` crate types. No runtime, no I/O.
+http = ["dep:http"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dev-dependencies]
+base64 = "0.23"
+ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
+http = "1"
+insta = "1"
+proptest = "1.12"
+rust_decimal = { version = "1.43", default-features = false, features = ["std"] }
+serde_json = "1"
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -20,3 +47,8 @@ missing_docs = "warn"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
+# Protocol names (FlexOffer, D-Prognosis, TimeZone) are prose here, not code.
+doc_markdown = "allow"
+struct_field_names = "allow"
+# Tests and examples import the whole prelude-like crate root.
+wildcard_imports = "allow"

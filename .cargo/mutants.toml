@@ -1,0 +1,15 @@
+# cargo-mutants configuration. Every mutant of src/ must be caught by the tests.
+# Each exclusion is an equivalent mutant: the change cannot alter observable behaviour.
+# Keep this list short, and give every entry its reason.
+
+exclude_re = [
+    # ea1 address: a rest of exactly 8 bytes leaves an empty tail with no colon, which is
+    # refused either way, so `b.len() > 8` and `>= 8` agree.
+    'replace > with >= in <impl FromStr for EntityAddress>::from_str',
+    # InternetDomain: checking the TLD with label_ok too changes nothing, because every
+    # TLD that passes the stricter TLD rule (lowercase letters only) also passes label_ok.
+    'replace - with / in <impl FromStr for InternetDomain>::from_str',
+    # IspDuration: a non-digit or empty minute field that slipped through the filter is
+    # still refused by `u16::from_str`, with the same message.
+    'replace && with \|\| in <impl FromStr for IspDuration>::from_str',
+]

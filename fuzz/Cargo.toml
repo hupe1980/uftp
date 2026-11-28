@@ -1,0 +1,31 @@
+[package]
+name = "uftp-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+base64 = "0.23"
+ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
+libfuzzer-sys = "0.4"
+uftp = { path = ".." }
+
+# Its own workspace: the fuzz crate never joins the library's build or lockfile.
+[workspace]
+
+[[bin]]
+name = "open_document"
+path = "fuzz_targets/open_document.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "open_signed"
+path = "fuzz_targets/open_signed.rs"
+test = false
+doc = false
+bench = false
