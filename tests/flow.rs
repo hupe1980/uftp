@@ -1,0 +1,335 @@
+//! Building each trade message from the one before, and checking it against the one it
+//! names (UFTP §4.2.20, §4.2.24).
+
+mod common;
+
+use common::*;
+use uftp::jiff::Timestamp;
+use uftp::*;
+
+fn at(s: &str) -> Timestamp {
+    s.parse().unwrap()
+}
+
+fn option(reference: &str, min: &str, power: i64) -> OfferOption {
+    OfferOption {
+        option_reference: reference.into(),
+        price: "100".parse().unwrap(),
+        min_activation_factor: min.parse().unwrap(),
+        isps: vec![PowerIsp {
+            span: span(69, 8),
+            power,
+        }],
+    }
+}
+
+fn offer() -> FlexOffer {
+    flex_request().offer(
+        id(3),
+        at("2026-11-30T12:05:00Z"),
+        at("2026-11-30T16:00:00Z"),
+        Currency::EUR,
+        vec![option("A", "1.00", -500_000), option("B", "0.5", -250_000)],
+    )
+}
+
+fn order_b(factor: &str) -> Result<FlexOrder, Rejection> {
+    offer().order(
+        Some("B"),
+        factor.parse().unwrap(),
+        id(5),
+        at("2026-11-30T13:00:00Z"),
+        "ORD-1",
+    )
+}
+
+#[test]
+fn an_offer_built_from_a_request_copies_what_it_must() {
+    let req = flex_request();
+    let o = offer();
+    assert_eq!(o.header.period, req.header.period);
+    assert_eq!(o.header.congestion_point, req.header.congestion_point);
+    assert_eq!(o.header.isp_duration, req.header.isp_duration);
+    assert_eq!(o.header.time_zone, req.header.time_zone);
+    assert_eq!(
+        o.header.meta.conversation_id,
+        req.header.meta.conversation_id
+    );
+    assert_eq!(
+        o.header.meta.sender_domain,
+        req.header.meta.recipient_domain
+    );
+    assert_eq!(o.flex_request_message_id, Some(req.header.meta.message_id));
+    assert_eq!(o.unsolicited, Some(false));
+    o.check_against(&req).unwrap();
+    xsd_valid(&Message::from(o).encode().unwrap());
+}
+
+#[test]
+fn an_order_copies_the_option_unchanged() {
+    // complete-protocol/SR-008
+    let o = offer();
+    let order = order_b("0.5").unwrap();
+    assert_eq!(order.isps, o.options[1].isps);
+    assert_eq!(order.option_reference.as_deref(), Some("B"));
+    assert_eq!(order.flex_offer_message_id, Some(o.header.meta.message_id));
+    assert_eq!(order.price, o.options[1].price);
+    assert_eq!(order.header.meta.sender_domain.as_str(), DSO);
+    order.check_against(&o).unwrap();
+    xsd_valid(&Message::from(order).encode().unwrap());
+}
+
+#[test]
+fn an_activation_factor_below_the_minimum_is_refused() {
+    // complete-protocol/SR-008
+    let e = order_b("0.4").unwrap_err();
+    assert!(e.message().contains("MinActivationFactor"), "{e}");
+    let mut order = order_b("0.5").unwrap();
+    order.activation_factor = "0.4".parse().unwrap();
+    assert!(order.check_against(&offer()).is_err());
+}
+
+#[test]
+fn every_mismatch_has_its_reason() {
+    // complete-protocol/SR-008
+    use RejectionReason as R;
+    let o = offer();
+    let reason = |f: &dyn Fn(&mut FlexOrder)| {
+        let mut order = order_b("0.5").unwrap();
+        f(&mut order);
+        order
+            .check_against(&o)
+            .unwrap_err()
+            .reason()
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(
+        reason(&|x| x.isps[0].power = -1),
+        R::PowerMismatch,
+        "ISP list copied unchanged"
+    );
+    assert_eq!(
+        reason(&|x| x.header.meta.timestamp = at("2026-11-30T16:00:01Z")),
+        R::ReferenceMessageExpired
+    );
+    assert_eq!(
+        reason(&|x| x.header.period = "2026-12-02".parse().unwrap()),
+        R::ReferencePeriodMismatch
+    );
+    assert_eq!(
+        reason(&|x| x.header.congestion_point = ea("ean.871685900000000009")),
+        R::InvalidCongestionPoint
+    );
+    assert_eq!(
+        reason(&|x| x.flex_offer_message_id = Some(id(99))),
+        R::UnknownReference("FlexOfferMessageID")
+    );
+    assert_eq!(
+        reason(&|x| x.option_reference = Some("C".into())),
+        R::UnknownReference("OptionReference")
+    );
+    assert_eq!(
+        reason(&|x| x.header.meta.sender_domain = "other.example".parse().unwrap()),
+        R::UnknownReference("FlexOfferMessageID"),
+        "another DSO cannot order this offer"
+    );
+    assert_eq!(
+        reason(&|x| x.currency = "USD".parse().unwrap()),
+        R::PriceMismatch
+    );
+    assert_eq!(
+        reason(&|x| x.header.time_zone = "Europe/Berlin".parse().unwrap()),
+        R::TimeZoneRejected
+    );
+}
+
+#[test]
+fn an_offer_with_several_options_needs_a_named_one() {
+    let e = offer()
+        .order(None, ActivationFactor::FULL, id(5), now(), "ORD-1")
+        .unwrap_err();
+    assert_eq!(
+        e.reason(),
+        Some(&RejectionReason::UnknownReference("OptionReference"))
+    );
+    let mut single = offer();
+    single.options.truncate(1);
+    assert!(
+        single
+            .order(None, ActivationFactor::FULL, id(5), now(), "ORD-1")
+            .is_ok()
+    );
+}
+
+#[test]
+fn offers_are_checked_against_their_request() {
+    use RejectionReason as R;
+    let req = flex_request();
+    let mut late = offer();
+    late.header.meta.timestamp = at("2026-11-30T18:00:01Z");
+    late.expiration = at("2026-11-30T19:00:00Z");
+    assert_eq!(
+        late.check_against(&req).unwrap_err().reason(),
+        Some(&R::ReferenceMessageExpired)
+    );
+    let mut backwards = offer();
+    backwards.expiration = at("2026-11-30T12:00:00Z");
+    assert_eq!(
+        backwards.check_against(&req).unwrap_err().reason(),
+        Some(&R::ExpirationOutOfBounds)
+    );
+    let mut wrong = offer();
+    wrong.flex_request_message_id = Some(id(42));
+    assert_eq!(
+        wrong.check_against(&req).unwrap_err().reason(),
+        Some(&R::UnknownReference("FlexRequestMessageID"))
+    );
+}
+
+#[test]
+fn revocations_are_checked_against_their_offer() {
+    let o = offer();
+    let rv = FlexOfferRevocation {
+        meta: Metadata::new(
+            AGR.parse().unwrap(),
+            DSO.parse().unwrap(),
+            at("2026-11-30T13:00:00Z"),
+            id(13),
+        )
+        .in_conversation(id(1)),
+        flex_offer_message_id: o.header.meta.message_id,
+    };
+    rv.check_against(&o).unwrap();
+    let mut late = rv.clone();
+    late.meta.timestamp = at("2026-11-30T17:00:00Z");
+    assert_eq!(
+        late.check_against(&o).unwrap_err().reason(),
+        Some(&RejectionReason::ReferenceMessageExpired)
+    );
+    let mut foreign = rv;
+    foreign.meta.sender_domain = "other.example".parse().unwrap();
+    assert!(foreign.check_against(&o).is_err());
+}
+
+#[test]
+fn market_checks_isp_duration_and_utc_offset() {
+    // complete-protocol/SR-010
+    let market = Market {
+        isp_duration: IspDuration::PT15M,
+        time_zone: "Europe/Amsterdam".parse().unwrap(),
+    };
+    market.check(&flex_request().into()).unwrap();
+
+    let mut berlin = flex_request();
+    berlin.header.time_zone = "Europe/Berlin".parse().unwrap();
+    market.check(&berlin.into()).unwrap();
+
+    let mut london = flex_request();
+    london.header.time_zone = "Europe/London".parse().unwrap();
+    assert_eq!(
+        market.check(&london.into()).unwrap_err().reason(),
+        Some(&RejectionReason::TimeZoneRejected)
+    );
+
+    let mut half_hour = flex_request();
+    half_hour.header.isp_duration = IspDuration::from_minutes(30).unwrap();
+    assert_eq!(
+        market.check(&half_hour.into()).unwrap_err().reason(),
+        Some(&RejectionReason::IspDurationRejected)
+    );
+
+    // Messages without a zone pass.
+    market.check(&test_message().into()).unwrap();
+    // Portfolio messages are checked by their TimeZone too.
+    let mut q = agr_portfolio_query();
+    q.time_zone = "Europe/Lisbon".parse().unwrap();
+    assert!(market.check(&q.into()).is_err());
+}
+
+// a reference is valid up to and including its expiration.
+#[test]
+fn expiration_instants_are_inclusive() {
+    let req = flex_request();
+    let mut on_time = offer();
+    on_time.header.meta.timestamp = req.expiration;
+    on_time.expiration = at("2026-11-30T19:00:00Z");
+    on_time.check_against(&req).unwrap();
+
+    let o = offer();
+    let mut order = order_b("1").unwrap();
+    order.header.meta.timestamp = o.expiration;
+    order.check_against(&o).unwrap();
+    order.header.meta.timestamp = o
+        .expiration
+        .checked_add(uftp::jiff::SignedDuration::from_secs(1))
+        .unwrap();
+    assert_eq!(
+        order.check_against(&o).unwrap_err().reason(),
+        Some(&RejectionReason::ReferenceMessageExpired)
+    );
+
+    let rv = FlexOfferRevocation {
+        meta: Metadata::new(
+            AGR.parse().unwrap(),
+            DSO.parse().unwrap(),
+            o.expiration,
+            id(13),
+        )
+        .in_conversation(id(1)),
+        flex_offer_message_id: o.header.meta.message_id,
+    };
+    rv.check_against(&o).unwrap();
+}
+
+// Market::check reads the zone and ISP length of every type that
+// has them, not only FlexRequest's.
+#[test]
+fn market_checks_every_type_that_carries_a_zone() {
+    let london = Market {
+        isp_duration: IspDuration::PT15M,
+        time_zone: "Europe/London".parse().unwrap(),
+    };
+    let half_hour = Market {
+        isp_duration: IspDuration::from_minutes(30).unwrap(),
+        time_zone: "Europe/Amsterdam".parse().unwrap(),
+    };
+    let zoned = [
+        "FlexRequest",
+        "FlexOffer",
+        "FlexOrder",
+        "D-Prognosis",
+        "FlexReservationUpdate",
+        "Metering",
+        "AGRPortfolioUpdate",
+        "AGRPortfolioQuery",
+        "AGRPortfolioQueryResponse",
+        "DSOPortfolioUpdate",
+        "DSOPortfolioQuery",
+        "DSOPortfolioQueryResponse",
+    ];
+    let with_isps = &zoned[..6];
+    let mut seen = 0;
+    for (m, _) in all_messages() {
+        let name = m.type_name();
+        let zone = london.check(&m).err().and_then(|e| e.reason().cloned());
+        let isp = half_hour.check(&m).err().and_then(|e| e.reason().cloned());
+        if zoned.contains(&name) {
+            seen += 1;
+            assert_eq!(zone, Some(RejectionReason::TimeZoneRejected), "{name}");
+        } else {
+            assert_eq!(zone, None, "{name}");
+        }
+        // A settlement has no ISP-Duration of its own (SS-20): its ISPs 69–76 are read in
+        // the 30-minute market's 48-ISP day and are out of bounds there.
+        let expected = if name == "FlexSettlement" {
+            Some(RejectionReason::IspsOutOfBounds)
+        } else {
+            with_isps
+                .contains(&name)
+                .then_some(RejectionReason::IspDurationRejected)
+        };
+        assert_eq!(isp, expected, "{name}");
+    }
+    assert_eq!(seen, zoned.len());
+}

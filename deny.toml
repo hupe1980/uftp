@@ -1,0 +1,39 @@
+# `cargo deny check` — the licence, advisory and duplication policy.
+#
+# A utility deploying this has to produce a bill of materials and a licence review anyway. Doing it
+# in CI means the answer is a build artefact rather than a spreadsheet somebody assembled by hand
+# once, and it means a dependency that changes its licence is a failing build rather than a
+# discovery during procurement.
+#
+# `cargo audit` already runs in CI and covers advisories alone; this covers what it does not:
+# licences, banned crates, and the duplicate-version sprawl that makes a bill of materials
+# unreadable.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# An entry here is a decision, not a silence: it names the crate, why the path is unreachable
+# from the published crate, and what ends the exception.
+ignore = []
+
+[licenses]
+# Only the licences the dependency graph uses today. A new licence is a decision, not a default.
+version = 2
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "MIT",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

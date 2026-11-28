@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Differential conformance harness: uftp against LF Energy's shapeshifter-core.
+     Dev-only; not part of the uftp crate. See interop/README.md. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>dev.uftp</groupId>
+  <artifactId>uftp-interop</artifactId>
+  <version>0.0.0</version>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Pinned exactly (005 SR-001). -->
+    <shapeshifter.version>3.2.2</shapeshifter.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.lfenergy.shapeshifter</groupId>
+      <artifactId>shapeshifter-core</artifactId>
+      <version>[${shapeshifter.version}]</version>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-nop</artifactId>
+      <version>[2.0.17]</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <sourceDirectory>.</sourceDirectory>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.14.0</version>
+        <configuration>
+          <includes><include>Interop.java</include></includes>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.5.1</version>
+        <configuration>
+          <mainClass>Interop</mainClass>
+          <arguments><argument>work</argument></arguments>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

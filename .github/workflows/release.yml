@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Every CI job, from the one file that defines them: tests, examples, docs, MSRV,
+  # cargo-deny, fuzzing and the Shapeshifter differential.
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  verify:
+    name: Verify the release
+    needs: ci
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # The tag is the claim; Cargo.toml is the fact.
+      - name: The tag and the crate agree
+        id: version
+        run: |
+          crate=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "uftp") | .version')
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$crate" != "$tag" ]; then
+            echo "::error::tag $GITHUB_REF_NAME says $tag, Cargo.toml says $crate"
+            exit 1
+          fi
+          echo "version=$crate" >> "$GITHUB_OUTPUT"
+
+      # The .crate holds the library, its examples and the licences: nothing local, no
+      # harness, no site.
+      - name: The package holds only the library
+        run: |
+          cargo package --list > /tmp/packaged.txt
+          if grep -qvE '^(src/|examples/|Cargo\.toml|Cargo\.toml\.orig|Cargo\.lock|README\.md|CHANGELOG\.md|LICENSE-APACHE|LICENSE-MIT|\.cargo_vcs_info\.json|deny\.toml|rustfmt\.toml)' /tmp/packaged.txt; then
+            echo "::error::the .crate would ship files that are not part of the library"
+            grep -vE '^(src/|examples/|Cargo\.toml|Cargo\.toml\.orig|Cargo\.lock|README\.md|CHANGELOG\.md|LICENSE-APACHE|LICENSE-MIT|\.cargo_vcs_info\.json|deny\.toml|rustfmt\.toml)' /tmp/packaged.txt
+            exit 1
+          fi
+          wc -l < /tmp/packaged.txt
+
+      - name: Dry-run publish
+        run: cargo publish --dry-run
+
+  crates-io:
+    name: crates.io
+    needs: verify
+    runs-on: ubuntu-latest
+    # Trusted Publishing: no token is stored. The job's GitHub OIDC token is exchanged for a
+    # short-lived crates.io token. crates.io → uftp → Settings → Trusted Publishing names this
+    # repository, release.yml and the environment `crates-io`. Actions are pinned by commit
+    # because this job holds that token.
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+        id: auth
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish
+
+  github-release:
+    name: GitHub release
+    needs: [verify, crates-io]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      # The release notes are this version's section of CHANGELOG.md.
+      - name: Notes from the changelog
+        run: |
+          awk -v v="${{ needs.verify.outputs.version }}" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          test -s notes.md || echo "See CHANGELOG.md." > notes.md
+          {
+            echo
+            echo "[Documentation](https://hupe1980.github.io/uftp/docs/) · [API reference](https://docs.rs/uftp/${{ needs.verify.outputs.version }})"
+          } >> notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}

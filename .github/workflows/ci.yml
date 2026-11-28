@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # release.yml runs every job here before it publishes.
+  workflow_call:
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -13,22 +18,108 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    env:
+      # xmllint is the independent XSD voter; without it the XSD checks would skip.
+      UFTP_REQUIRE_XMLLINT: "1"
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      - name: xmllint
+        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
       - name: Format
         run: cargo fmt --all --check
-      - name: Clippy
-        run: cargo clippy --all-targets --all-features
-      - name: Test
-        run: cargo test --all-features
+      - name: Clippy (default features and all features)
+        run: |
+          cargo clippy --all-targets
+          cargo clippy --all-targets --all-features
+      - name: Test (default features and all features)
+        run: |
+          cargo test --locked
+          cargo test --all-features --locked
+      - name: Release-mode performance check
+        run: cargo test --release --locked --test robustness one_megabyte
+      - name: Examples
+        run: |
+          cargo run --locked --example flex_request
+          cargo run --locked --example loopback
+      - name: The first example stays under 60 lines
+        run: test "$(wc -l < examples/flex_request.rs)" -lt 60
       - name: Docs
         run: cargo doc --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
+      - name: Sans I/O (no runtime or network crate; http only with its feature)
+        run: |
+          if cargo tree -e normal --prefix none | grep -E '^(http|tokio|reqwest|hyper|mio) v'; then exit 1; fi
+          if cargo tree -e normal --prefix none --features http | grep -E '^(tokio|reqwest|hyper|mio) v'; then exit 1; fi
+
+  interop:
+    name: Interop (Shapeshifter 3.2.2 votes)
+    runs-on: ubuntu-latest
+    # The harness runs third-party Java: read-only token, no secrets.
+    permissions:
+      contents: read
+    env:
+      UFTP_INTEROP_DIR: ${{ github.workspace }}/interop/work
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: interop/pom.xml
+      - name: uftp writes 26 signed documents and 51 rule cases
+        run: cargo test --locked --test interop write -- --ignored
+      - name: Shapeshifter verifies, parses, re-signs and runs its validators
+        working-directory: interop
+        run: mvn -q -B compile exec:java
+      - name: uftp opens what Shapeshifter signed and compares the rule verdicts
+        run: cargo test --locked --test interop -- --ignored --skip write
+
+  fuzz:
+    name: Fuzz (60 s per target)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo install cargo-fuzz --locked
+      - name: Format (the fuzz crate is its own workspace)
+        run: cargo fmt --manifest-path fuzz/Cargo.toml --check
+      - name: Corpus from earlier runs
+        uses: actions/cache@v4
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: Seed corpus (one document per message type)
+        run: UFTP_WRITE_FUZZ_SEEDS=1 cargo test --test robustness write_fuzz_seeds -- --ignored
+      - name: open_signed
+        run: cargo fuzz run open_signed -- -dict=fuzz/uftp.dict -max_total_time=60 -rss_limit_mb=2048
+      - name: open_document
+        run: cargo fuzz run open_document -- -dict=fuzz/uftp.dict -max_total_time=60 -rss_limit_mb=2048
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
 
   msrv:
     name: MSRV
@@ -36,4 +127,4 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.96
-      - run: cargo check --all-features
+      - run: cargo check --all-features --locked

@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f05ebf2539703647a54ecc3976a3f4f1db259fef968aae12a21917b1ab05d763 # shrinks to c = [PortfolioConnection { entity_address: EntityAddress("ean.000000000000"), start_period: 2030-06-02, end_period: Some(2020-01-01) }]
+cc f28a5795b9b6149875b2ea1b8d7c8076b3b0a7cbf069774a78decea5b32ce1ab # shrinks to points = [(EntityAddress("ean.000000000000"), 2020-01-01, Some(2020-01-01), false, Agr, None, [PortfolioConnection { entity_address: EntityAddress("ean.000000000000"), start_period: 2020-01-01, end_period: None }])]
+cc aa5bd5d9417f24920c0457d246aaa71c11073230667db485753e2a17c123c0ef # shrinks to (period, count) = ("2026-12-01", 96), sp = [IspSpan { start: 1, duration: 1 }], rev = 0, cid = None, lo = -2, hi = 1
