@@ -1,4 +1,5 @@
 //! `Outbox`: a response must answer a request this endpoint sent .
+#![cfg(feature = "cs1")]
 
 mod common;
 

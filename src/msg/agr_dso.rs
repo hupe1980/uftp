@@ -604,7 +604,8 @@ pub struct FlexOffer {
     pub contract_id: Option<String>,
     /// The D-Prognosis used as the baseline, if the parties agreed on that.
     pub d_prognosis_message_id: Option<MessageUuid>,
-    /// Another agreed baseline method.
+    /// Another baseline method than D-prognoses: free text the parties agree on, which
+    /// uftp transports unread.
     pub baseline_reference: Option<String>,
     /// The currency of every option's price.
     pub currency: Currency,
@@ -804,7 +805,8 @@ pub struct FlexOrder {
     pub contract_id: Option<String>,
     /// The D-Prognosis used as the baseline, if agreed.
     pub d_prognosis_message_id: Option<MessageUuid>,
-    /// Another agreed baseline method.
+    /// Another baseline method than D-prognoses: free text the parties agree on, which
+    /// uftp transports unread.
     pub baseline_reference: Option<String>,
     /// The price, usually the offer option's.
     pub price: Amount,
@@ -943,7 +945,8 @@ pub struct FlexOrderSettlement {
     pub contract_id: Option<String>,
     /// The D-Prognosis used as baseline, if agreed.
     pub d_prognosis_message_id: Option<MessageUuid>,
-    /// Another baseline method; for example a baseline method id such as `mbma@1`.
+    /// Another baseline method than D-prognoses: free text the parties agree on, which
+    /// uftp transports unread.
     pub baseline_reference: Option<String>,
     /// The congestion point.
     pub congestion_point: EntityAddress,

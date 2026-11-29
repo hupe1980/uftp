@@ -1,4 +1,5 @@
 //! CS1 against libsodium: vectors produced by PyNaCl 1.6.2 (tests/vectors/cs1.json).
+#![cfg(feature = "cs1")]
 
 use uftp::*;
 

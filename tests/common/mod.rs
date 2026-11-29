@@ -12,15 +12,19 @@ pub const DSO: &str = "dso.example";
 pub const AGR: &str = "agr.example";
 pub const CRO: &str = "cro.example";
 
+#[cfg(feature = "cs1")]
 pub fn dso_key() -> SigningKey {
     SigningKey::from_seed(&[1; 32])
 }
+#[cfg(feature = "cs1")]
 pub fn agr_key() -> SigningKey {
     SigningKey::from_seed(&[2; 32])
 }
+#[cfg(feature = "cs1")]
 pub fn cro_key() -> SigningKey {
     SigningKey::from_seed(&[3; 32])
 }
+#[cfg(feature = "cs1")]
 pub fn keys_of(k: &SigningKey) -> PublicKeys {
     k.public_keys([0; 32])
 }
@@ -83,7 +87,7 @@ pub fn flex_offer() -> FlexOffer {
         flex_request_message_id: Some(id(1)),
         contract_id: None,
         d_prognosis_message_id: None,
-        baseline_reference: Some("xofy@1(x=4,y=5)".into()),
+        baseline_reference: Some("xofy@1".into()),
         currency: Currency::EUR,
         options: vec![OfferOption {
             option_reference: "A".into(),
@@ -109,7 +113,7 @@ pub fn flex_order() -> FlexOrder {
         service_type: None,
         contract_id: None,
         d_prognosis_message_id: None,
-        baseline_reference: Some("xofy@1(x=4,y=5)".into()),
+        baseline_reference: Some("xofy@1".into()),
         price: "125.5".parse().unwrap(),
         currency: Currency::EUR,
         order_reference: "ORD-2026-0001".into(),
@@ -406,6 +410,7 @@ pub fn all_messages() -> Vec<(Message, Role)> {
 }
 
 /// Opens with a lookup that knows the two fixture participants.
+#[cfg(feature = "cs1")]
 pub fn lookup(domain: &InternetDomain, role: Role) -> Result<PublicKeys, KeyLookupError> {
     match (domain.as_str(), role) {
         (DSO, Role::Dso) => Ok(keys_of(&dso_key())),
@@ -415,6 +420,7 @@ pub fn lookup(domain: &InternetDomain, role: Role) -> Result<PublicKeys, KeyLook
     }
 }
 
+#[cfg(feature = "cs1")]
 pub fn key_for(role: Role) -> SigningKey {
     match role {
         Role::Dso => dso_key(),

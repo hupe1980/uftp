@@ -12,10 +12,12 @@ UFTP is maintained by LF Energy as [Shapeshifter](https://lfenergy.org/projects/
 > Not the UDP multicast file-transfer tool of the same name.
 
 ```sh
-cargo add uftp                    # add `--features http` for the http 1.x mapping
+cargo add uftp                          # messages, CS1 signing, the receive pipeline
+cargo add uftp --features http          # + the http 1.x mapping
+cargo add uftp --no-default-features    # messages, rules and XML only: no keys, no signing
 ```
 
-**Status:** 0.2, early. Before 1.0 a minor version may change the API; the
+**Status:** 0.3, early. Before 1.0 a minor version may change the API; the
 [changelog](CHANGELOG.md) says how.
 
 ## Highlights
@@ -26,7 +28,8 @@ cargo add uftp                    # add `--features http` for the http 1.x mappi
   that breaks a rule gets 200 and a signed Rejected response, sent only to the verified
   sender.
 - **The whole trade, settlement included.** Flow helpers build each message from the one
-  before, and `check_against` checks it against what it answers; a settlement item by item.
+  before (or unsolicited), and `check_against` checks it against what it answers; a
+  settlement item by item, partial activation included.
 - **One receive call.** `Endpoint::receive` verifies before it parses, then checks the rules,
   the market, the clock, the outbox and replays, in that order.
 - **Checked against the reference.** In CI, LF Energy's Java library verifies and re-signs
@@ -71,7 +74,7 @@ Runnable examples:
 The [justfile](justfile) mirrors CI:
 
 ```sh
-just ci        # fmt, clippy (both feature sets), tests with xmllint, examples, docs, deny, MSRV
+just ci        # fmt, clippy, tests with xmllint (with and without signing), examples, docs, deny, MSRV
 just fuzz      # both fuzz targets, 60 s each (nightly, cargo-fuzz)
 just mutants   # mutation testing
 just interop   # the Shapeshifter differential (Docker)

@@ -19,6 +19,13 @@ lint:
 test:
     UFTP_REQUIRE_XMLLINT=1 cargo test --all-features
 
+# Without signing: lint, test, http pulls cs1 back in, and no signing crate in the tree.
+lean:
+    cargo clippy --no-default-features --all-targets -- -D warnings
+    UFTP_REQUIRE_XMLLINT=1 cargo test --no-default-features
+    cargo check --no-default-features --features http
+    ! cargo tree -e normal --no-default-features --prefix none | grep -E '^(ed25519-dalek|curve25519-dalek|sha2|base64|zeroize) v'
+
 # Both examples; the first must stay under 60 lines.
 examples:
     cargo run --example flex_request
@@ -30,7 +37,7 @@ doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
 # Everything the CI test job checks, except the slow parts below.
-ci: lint test examples doc
+ci: lint test lean examples doc
     cargo fmt --all --check
     cargo deny --all-features check
     cargo +1.88 check --all-features --locked

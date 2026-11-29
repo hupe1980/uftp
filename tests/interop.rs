@@ -7,6 +7,7 @@
 //! interop/run.sh
 //! UFTP_INTEROP_DIR=interop/work cargo test --test interop -- --ignored --skip write
 //! ```
+#![cfg(feature = "cs1")]
 
 mod common;
 

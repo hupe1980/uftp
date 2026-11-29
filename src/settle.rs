@@ -5,7 +5,8 @@
 //! The library computes no settlement: delivered power, deficiencies and penalties are
 //! the DSO's calculation and the aggregator's accounting. It checks only what the
 //! specification states as an identity: the item repeats its order, NetSettlement is
-//! Price − Penalty, and the ordered power is the order's power × ActivationFactor.
+//! Price − Penalty, and the ordered power and the price are the order's × ActivationFactor
+//! (SS-26).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -25,14 +26,15 @@ use crate::types::{
 
 impl FlexOrder {
     /// The settlement item for this order. It copies the order's OrderReference, Period,
-    /// CongestionPoint, ContractID, D-PrognosisMessageID, BaselineReference and Price.
-    /// Penalty is 0 and NetSettlement is the price; see
-    /// [`FlexOrderSettlement::with_penalty`].
+    /// CongestionPoint, ContractID, D-PrognosisMessageID and BaselineReference. Price is
+    /// the order's Price × ActivationFactor, to four fraction digits (SS-26). Penalty is 0
+    /// and NetSettlement is the price; see [`FlexOrderSettlement::with_penalty`].
     ///
     /// The ISP figures are yours: the baseline, the measured power and what was
     /// delivered. See [`SettlementIsp`] for their signs.
     #[must_use]
     pub fn settlement(&self, isps: Vec<SettlementIsp>) -> FlexOrderSettlement {
+        let price = self.settled_price();
         FlexOrderSettlement {
             order_reference: Some(self.order_reference.clone()),
             period: self.header.period,
@@ -40,11 +42,24 @@ impl FlexOrder {
             d_prognosis_message_id: self.d_prognosis_message_id,
             baseline_reference: self.baseline_reference.clone(),
             congestion_point: self.header.congestion_point.clone(),
-            price: self.price,
+            price,
             penalty: Amount::ZERO,
-            net_settlement: self.price,
+            net_settlement: price,
             isps,
         }
+    }
+
+    /// Price × ActivationFactor, exactly.
+    fn settled_price_exact(&self) -> Decimal {
+        self.price.value() * self.activation_factor.value()
+    }
+
+    /// Price × ActivationFactor, half-even to four digits, keeping the price's scale.
+    fn settled_price(&self) -> Amount {
+        let mut v = self.settled_price_exact().round_dp(4).normalize();
+        v.rescale(v.scale().max(self.price.value().scale()));
+        // Four digits at most, and |v| ≤ |price|: always an amount.
+        Amount::new(v).unwrap_or(self.price)
     }
 }
 
@@ -153,7 +168,8 @@ impl FlexSettlement {
     /// naming the first difference:
     /// - no OrderReference, or one already settled by an earlier item;
     /// - no considered order with that reference;
-    /// - Period, CongestionPoint, Currency or Price differs from the order's;
+    /// - Period, CongestionPoint or Currency differs from the order's;
+    /// - Price is 0.0001 or more away from the order's Price × ActivationFactor (SS-26);
     /// - NetSettlement is not Price − Penalty;
     /// - it settles an ISP the order does not cover;
     /// - its OrderedFlexPower differs from the order's power × ActivationFactor by a watt
@@ -167,6 +183,7 @@ impl FlexSettlement {
     /// ```
     /// # use uftp::*;
     /// # use uftp::jiff::Timestamp;
+    /// # #[cfg(feature = "cs1")]
     /// # fn answer(opened: Opened, accepted: &[FlexOrder], id: MessageUuid, now: Timestamp) -> Option<Message> {
     /// let settlement: FlexSettlement = opened.message().clone().try_into().ok()?;
     /// match settlement.check_against(accepted) {
@@ -271,11 +288,20 @@ impl FlexSettlement {
                 self.currency, order.currency
             ));
         }
-        if item.price != order.price {
-            return Some(format!(
-                "Price {} is not order {r}'s {}.",
-                item.price, order.price
-            ));
+        // SS-26: the factor is applied here, once; one 0.0001 step either way is accepted.
+        let expected = order.settled_price_exact();
+        if (item.price.value() - expected).abs() >= Decimal::new(1, 4) {
+            return Some(if order.activation_factor == ActivationFactor::FULL {
+                format!("Price {} is not order {r}'s {}.", item.price, order.price)
+            } else {
+                format!(
+                    "Price {} is not order {r}'s {} × {} = {}.",
+                    item.price,
+                    order.price,
+                    order.activation_factor,
+                    order.settled_price()
+                )
+            });
         }
         let net = item.price.value().checked_sub(item.penalty.value());
         if net != Some(item.net_settlement.value()) {

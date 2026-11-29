@@ -1,6 +1,6 @@
 [package]
 name = "uftp"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
@@ -15,18 +15,30 @@ authors = ["The uftp contributors"]
 exclude = ["concepts/", "specs/", ".specify/", ".agents/", ".claude/", ".cargo/", ".gitignore", ".github/", "fuzz/", "interop/", "site/", "tests/", "xsd/", "justfile"]
 
 [dependencies]
-base64 = "0.23"
-ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+base64 = { version = "0.23", optional = true }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"], optional = true }
 http = { version = "1", optional = true }
 jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 quick-xml = "0.42"
 rust_decimal = { version = "1.43", default-features = false, features = ["std"] }
 uuid = { version = "1", default-features = false, features = ["std"] }
-zeroize = "1.9"
+zeroize = { version = "1.9", optional = true }
 
 [features]
+default = ["cs1"]
+# Keys, sealing and opening, the directory and the receive pipeline. Off, the crate is the
+# messages, their rules and XML, the ISP grid and the flow and settle helpers.
+cs1 = ["dep:ed25519-dalek", "dep:base64", "dep:zeroize"]
 # `uftp::http`: the Appendix 4 mapping onto the `http` crate types. No runtime, no I/O.
-http = ["dep:http"]
+http = ["cs1", "dep:http"]
+
+[[example]]
+name = "flex_request"
+required-features = ["cs1"]
+
+[[example]]
+name = "loopback"
+required-features = ["cs1"]
 
 [package.metadata.docs.rs]
 all-features = true

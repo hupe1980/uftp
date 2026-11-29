@@ -4,6 +4,7 @@
 mod common;
 
 use common::*;
+use proptest::prelude::*;
 use uftp::jiff::Timestamp;
 use uftp::*;
 
@@ -332,4 +333,116 @@ fn market_checks_every_type_that_carries_a_zone() {
         assert_eq!(isp, expected, "{name}");
     }
     assert_eq!(seen, zoned.len());
+}
+
+#[test]
+fn an_unsolicited_offer_needs_no_request() {
+    let o = FlexOffer::unsolicited(
+        header(AGR, DSO, 3, "2026-12-01"),
+        at("2026-11-30T16:00:00Z"),
+        Currency::EUR,
+        vec![OfferOption::new(
+            "A",
+            "100".parse().unwrap(),
+            vec![PowerIsp {
+                span: span(69, 8),
+                power: -500_000,
+            }],
+        )],
+    );
+    assert_eq!(o.unsolicited, Some(true));
+    assert_eq!(o.flex_request_message_id, None);
+    assert_eq!(
+        (o.contract_id.as_ref(), o.baseline_reference.as_ref()),
+        (None, None)
+    );
+    assert_eq!(o.d_prognosis_message_id, None);
+    let m = Message::from(o.clone());
+    m.validate().unwrap();
+    assert!(xsd_valid(&m.encode().unwrap()));
+    // It names no request, so it answers none.
+    assert!(o.check_against(&flex_request()).is_err());
+}
+
+#[test]
+fn a_direct_order_needs_no_offer() {
+    let isps = vec![PowerIsp {
+        span: span(69, 8),
+        power: -300_000,
+    }];
+    let o = FlexOrder::unsolicited(
+        header(DSO, AGR, 5, "2026-12-01"),
+        isps.clone(),
+        "95.00".parse().unwrap(),
+        Currency::EUR,
+        "ORD-7",
+    );
+    assert_eq!(o.unsolicited, Some(true));
+    assert_eq!(
+        (o.flex_offer_message_id, o.option_reference.as_ref()),
+        (None, None)
+    );
+    assert_eq!(o.activation_factor, ActivationFactor::FULL);
+    assert_eq!(o.isps, isps);
+    assert_eq!(o.order_reference, "ORD-7");
+    let m = Message::from(o.clone());
+    m.validate().unwrap();
+    assert!(xsd_valid(&m.encode().unwrap()));
+    assert!(o.check_against(&offer()).is_err());
+    // Under a bilateral contract, the ContractID is the DSO's to set; settling copies it.
+    let mut o = o;
+    o.contract_id = Some("C-1".into());
+    assert_eq!(o.settlement(vec![]).contract_id.as_deref(), Some("C-1"));
+}
+
+#[test]
+fn a_revocation_built_from_its_offer_passes_its_check() {
+    let offer = offer();
+    let r = offer.revoke(id(9), at("2026-11-30T13:00:00Z"));
+    assert_eq!(r.flex_offer_message_id, offer.header.meta.message_id);
+    assert_eq!(r.meta.sender_domain, offer.header.meta.sender_domain);
+    assert_eq!(r.meta.recipient_domain, offer.header.meta.recipient_domain);
+    assert_eq!(r.meta.conversation_id, offer.header.meta.conversation_id);
+    assert_eq!(
+        (r.meta.message_id, r.meta.timestamp),
+        (id(9), at("2026-11-30T13:00:00Z"))
+    );
+    r.check_against(&offer).unwrap();
+    assert!(xsd_valid(&Message::from(r).encode().unwrap()));
+    // After the offer expired, the same call builds a revocation the check refuses.
+    let late = offer.revoke(id(10), at("2026-11-30T16:00:01Z"));
+    assert!(late.check_against(&offer).is_err());
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
+
+    #[test]
+    fn the_unsolicited_constructors_always_build_valid_messages(
+        start in 1u32..=96,
+        len in 1u32..=8,
+        power in any::<i64>(),
+        cents in -100_000_000i64..100_000_000,
+        minutes in 0i64..240,
+    ) {
+        // lean-core/SC-003
+        let duration = len.min(97 - start);
+        let isps = vec![PowerIsp { span: span(start, duration), power }];
+        let price = Amount::new(rust_decimal::Decimal::new(cents, 2)).unwrap();
+        let offer = FlexOffer::unsolicited(
+            header(AGR, DSO, 3, "2026-12-01"),
+            at("2026-11-30T16:00:00Z"),
+            Currency::EUR,
+            vec![OfferOption::new("A", price, isps.clone())],
+        );
+        let order = FlexOrder::unsolicited(
+            header(DSO, AGR, 5, "2026-12-01"), isps, price, Currency::EUR, "ORD-1",
+        );
+        let revocation = offer.revoke(id(9), at("2026-11-30T12:00:00Z") + uftp::jiff::SignedDuration::from_mins(minutes));
+        prop_assert!(revocation.check_against(&offer).is_ok());
+        for m in [Message::from(offer), order.into(), revocation.into()] {
+            let xml = m.encode().unwrap();
+            prop_assert!(xsd_valid(&xml), "{}", xml);
+        }
+    }
 }

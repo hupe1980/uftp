@@ -132,6 +132,7 @@ fn uftp_decimal(s: &str) -> rust_decimal::Decimal {
     s.parse().unwrap()
 }
 
+#[cfg(feature = "cs1")]
 #[test]
 fn a_settlement_is_accepted_and_seals_once_it_has_a_contract_settlement() {
     let mut s = settlement(vec![as_settled(&order("ORD-1", "2026-12-01"))]);
@@ -187,6 +188,7 @@ fn an_unsettled_order_of_the_period_rejects_the_settlement() {
     );
 }
 
+#[cfg(feature = "cs1")]
 #[test]
 fn a_missing_item_is_answered_with_a_rejected_response() {
     let one = order("ORD-1", "2026-12-01");
@@ -322,6 +324,65 @@ fn a_partial_activation_settles_the_scaled_power_to_the_watt() {
             "OrderedFlexPower at ISP 69 is -160000 W; order `ORD-1` ordered -150000.5 W (-300001 W × 0.50)."
         )
     );
+}
+
+#[test]
+fn a_partial_activation_settles_the_scaled_price() {
+    // lean-core/SR-001, SS-26: §2.4.4 "the settlement price is set to 80% of the original".
+    let mut o = order("ORD-1", "2026-12-01");
+    o.activation_factor = "0.80".parse().unwrap();
+    let item = o.settlement(vec![isp(69, 8, -240_000)]);
+    assert_eq!(item.price.to_string(), "76.00");
+    assert_eq!(item.net_settlement, item.price);
+    // No ISPs: only the price is compared.
+    let check = |o: &FlexOrder, price: &str| {
+        let mut item = o.settlement(vec![]);
+        item.price = price.parse().unwrap();
+        item.net_settlement = item.price;
+        settlement(vec![item]).check_against([o]).unwrap().remove(0)
+    };
+    assert_eq!(check(&o, "76.00").disposition, AcceptedDisputed::Accepted);
+    assert_eq!(
+        check(&o, "95.00").dispute_reason.as_deref(),
+        Some("Price 95.00 is not order `ORD-1`'s 95.00 × 0.80 = 76.00.")
+    );
+    // A product with six digits: either neighbouring 0.0001 step, nothing further.
+    o.price = "12.3457".parse().unwrap();
+    o.activation_factor = "0.33".parse().unwrap();
+    assert_eq!(o.settlement(vec![]).price.to_string(), "4.0741");
+    for (price, ok) in [
+        ("4.0740", true),
+        ("4.0741", true),
+        ("4.0739", false),
+        ("4.0742", false),
+    ] {
+        let d = check(&o, price).disposition;
+        assert_eq!(d == AcceptedDisputed::Accepted, ok, "{price}: {d:?}");
+    }
+    // Exactly one step off an exact product is too far.
+    o.price = "10.00".parse().unwrap();
+    o.activation_factor = "0.50".parse().unwrap();
+    assert_eq!(check(&o, "5.0000").disposition, AcceptedDisputed::Accepted);
+    assert_eq!(check(&o, "5.0001").disposition, AcceptedDisputed::Disputed);
+    // A penalty comes off the scaled price.
+    o.price = "95.00".parse().unwrap();
+    o.activation_factor = "0.80".parse().unwrap();
+    let penalised = o
+        .settlement(vec![isp(69, 8, -240_000)])
+        .with_penalty("6.00".parse().unwrap())
+        .unwrap();
+    assert_eq!(penalised.net_settlement.to_string(), "70.00");
+    let s = settlement(vec![penalised]).check_against([&o]).unwrap();
+    assert_eq!(s[0].disposition, AcceptedDisputed::Accepted, "{s:?}");
+}
+
+#[test]
+fn a_full_activation_compares_the_price_as_before() {
+    let mut item = as_settled(&order("ORD-1", "2026-12-01"));
+    assert_eq!(item.price.to_string(), "95.00");
+    item.price = "94.9999".parse().unwrap();
+    item.net_settlement = item.price;
+    assert_eq!(reason(item), "Price 94.9999 is not order `ORD-1`'s 95.00.");
 }
 
 #[test]
@@ -476,5 +537,24 @@ proptest! {
             prop_assert!(r.len() <= 512, "{} bytes", r.len());
             prop_assert!(!r.contains(['\n', '\r', '\u{2028}', '\u{2029}', '\u{85}']), "{r:?}");
         }
+    }
+    #[test]
+    fn a_settlement_built_from_any_partial_order_is_accepted(
+        factor in 1i64..=100,
+        price in -10_000_000i64..10_000_000,
+        scale in 0u32..=4,
+        power in -10_000_000i64..10_000_000,
+    ) {
+        // lean-core/SC-002: FlexOrder::settlement and check_against agree on SS-26.
+        let mut o = order("ORD-1", "2026-12-01");
+        o.activation_factor = ActivationFactor::new(rust_decimal::Decimal::new(factor, 2)).unwrap();
+        o.price = Amount::new(rust_decimal::Decimal::new(price, scale)).unwrap();
+        o.isps[0].power = power;
+        let ordered = (rust_decimal::Decimal::from(power) * o.activation_factor.value()).round();
+        let ordered = i64::try_from(ordered).unwrap();
+        let item = o.settlement(vec![isp(69, 8, ordered)]);
+        prop_assert!(item.price.value().scale() >= scale.min(4));
+        let s = settlement(vec![item]).check_against([&o]).unwrap();
+        prop_assert_eq!(s[0].disposition, AcceptedDisputed::Accepted, "{:?}", s[0]);
     }
 }

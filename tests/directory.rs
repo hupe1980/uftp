@@ -1,5 +1,6 @@
 //! Participants, DNS names and the HTTP mapping (
 //! UFTP App. 4).
+#![cfg(feature = "cs1")]
 
 mod common;
 

@@ -1,5 +1,6 @@
 //! Every message type round-trips through seal and open, and every encoding is valid by
 //! the pinned UFTP 3.1.0 XSDs, as judged by xmllint (an independent voter).
+#![cfg(feature = "cs1")]
 
 mod common;
 

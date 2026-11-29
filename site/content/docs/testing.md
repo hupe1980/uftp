@@ -20,6 +20,7 @@ implementation can vote, it does.
 
 ```sh
 cargo test --all-features                       # set UFTP_REQUIRE_XMLLINT=1 to fail without xmllint
+cargo test --no-default-features                # the messages and rules without signing
 cargo +nightly fuzz run open_signed -- -dict=fuzz/uftp.dict -max_total_time=60
 cargo mutants --all-features
 ```

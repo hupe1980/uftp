@@ -44,10 +44,83 @@ impl FlexRequest {
     }
 }
 
+impl FlexOffer {
+    /// An unsolicited offer, made without a FlexRequest, as on a market platform
+    /// `[UFTP §1.2, §2.4.4]`: `Unsolicited="true"`, no request reference, contract or
+    /// baseline. Set [`contract_id`](Self::contract_id) or a baseline when agreed.
+    #[must_use]
+    pub fn unsolicited(
+        header: FlexHeader,
+        expiration: Timestamp,
+        currency: Currency,
+        options: Vec<OfferOption>,
+    ) -> Self {
+        Self {
+            header,
+            expiration,
+            unsolicited: Some(true),
+            flex_request_message_id: None,
+            contract_id: None,
+            d_prognosis_message_id: None,
+            baseline_reference: None,
+            currency,
+            options,
+        }
+    }
+
+    /// Withdraws this offer: a FlexOfferRevocation from the offer's sender to its
+    /// recipient, in its conversation `[UFTP §3.8.4]`.
+    #[must_use]
+    pub fn revoke(&self, message_id: MessageUuid, timestamp: Timestamp) -> FlexOfferRevocation {
+        let m = &self.header.meta;
+        FlexOfferRevocation {
+            meta: Metadata::new(
+                m.sender_domain.clone(),
+                m.recipient_domain.clone(),
+                timestamp,
+                message_id,
+            )
+            .in_conversation(m.conversation_id),
+            flex_offer_message_id: m.message_id,
+        }
+    }
+}
+
+impl FlexOrder {
+    /// A direct order, without a FlexOffer, under the market contract the DSO and AGR
+    /// have in place `[UFTP §2.4.1, §3.8.5]`: `Unsolicited="true"`, no offer reference or
+    /// option, ActivationFactor 1.00. Set [`contract_id`](Self::contract_id) when the order
+    /// falls under a bilateral contract.
+    #[must_use]
+    pub fn unsolicited(
+        header: FlexHeader,
+        isps: Vec<PowerIsp>,
+        price: Amount,
+        currency: Currency,
+        order_reference: impl Into<String>,
+    ) -> Self {
+        Self {
+            header,
+            isps,
+            unsolicited: Some(true),
+            flex_offer_message_id: None,
+            service_type: None,
+            contract_id: None,
+            d_prognosis_message_id: None,
+            baseline_reference: None,
+            price,
+            currency,
+            order_reference: order_reference.into(),
+            option_reference: None,
+            activation_factor: ActivationFactor::FULL,
+        }
+    }
+}
+
 impl OfferOption {
     /// An option with MinActivationFactor 1.00, the XSD default: the DSO orders all of it
-    /// or nothing. Set [`min_activation_factor`](Self::min_activation_factor) to allow
-    /// partial activation.
+    /// or nothing. [`with_min_activation_factor`](Self::with_min_activation_factor)
+    /// allows partial activation.
     #[must_use]
     pub fn new(option_reference: impl Into<String>, price: Amount, isps: Vec<PowerIsp>) -> Self {
         Self {
@@ -57,11 +130,19 @@ impl OfferOption {
             isps,
         }
     }
+
+    /// The option with partial activation down to `factor` `[UFTP §2.4.4]`.
+    #[must_use]
+    pub fn with_min_activation_factor(mut self, factor: ActivationFactor) -> Self {
+        self.min_activation_factor = factor;
+        self
+    }
 }
 
 impl FlexOffer {
-    /// A FlexOrder of one option of this offer. The ISP list is copied unchanged, as
-    /// `[UFTP §4.2.24]` requires, and the price is the option's.
+    /// A FlexOrder of one option of this offer. The ISP list and the price are copied
+    /// unchanged, as `[UFTP §4.2.24]` requires; `activation_factor` scales them at
+    /// settlement (SS-26).
     ///
     /// `option_reference` may be `None` when the offer has a single option.
     ///

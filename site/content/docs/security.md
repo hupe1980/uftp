@@ -16,6 +16,9 @@ weight = 90
 The inner SenderDomain and role must equal the wrapper's. A message cannot claim to come
 from someone else.
 
+Without the `cs1` feature there is no `open`, and so no way from received bytes to a
+message.
+
 ## Bounded input
 
 The XML reader refuses DTDs and entity declarations, so no external entities and no entity

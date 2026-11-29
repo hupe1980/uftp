@@ -15,6 +15,8 @@
 //! ```
 //! use uftp::jiff::{SignedDuration, Timestamp};
 //! use uftp::*;
+//! # #[cfg(feature = "cs1")]
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!
 //! let dso_key = SigningKey::from_seed(&[1; 32]);
 //! let directory = Directory::new()
@@ -47,7 +49,9 @@
 //! // It answers in the same conversation.
 //! let response = received.reply(Reply::accepted(id(2), now));
 //! assert_eq!(response.header().meta().conversation_id, id(1));
-//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! # Ok(()) }
+//! # #[cfg(not(feature = "cs1"))]
+//! # fn main() {}
 //! ```
 //!
 //! ## Receiving
@@ -89,25 +93,32 @@
 //! ## Sending
 //!
 //! [`seal`] refuses a message that breaks a rule, so what you send is valid. Build
-//! messages with the constructors ([`FlexHeader::new`], [`FlexRequest::new`]) and the flow
-//! helpers ([`FlexRequest::offer`], [`FlexOffer::order`]). [`transport`] has the content
-//! type, the paths and [`transport::Delivery`] for the status you get back.
+//! messages with the constructors ([`FlexHeader::new`], [`FlexRequest::new`],
+//! [`FlexOffer::unsolicited`], [`FlexOrder::unsolicited`]) and the flow helpers
+//! ([`FlexRequest::offer`], [`FlexOffer::order`], [`FlexOffer::revoke`]). [`transport`] has
+//! the content type, the paths and [`transport::Delivery`] for the status you get back.
 //!
 //! ## Settling
 //!
 //! Each month the DSO settles its orders. [`FlexOrder::settlement`] turns an order into
-//! an item, and [`FlexSettlement::new`] wraps the items. The aggregator calls
-//! [`FlexSettlement::check_against`] with the orders it accepted. It gets back one
-//! Accepted or Disputed status per item, or *Missing Settlement Items* if an order of the
-//! period is not settled `[UFTP §3.10.1]`. The figures the DSO computes (delivered power,
-//! deficiency, penalty) are transported, not computed; [`SettlementIsp`] says how their
-//! signs are read.
+//! an item at its price × ActivationFactor (SS-26), and [`FlexSettlement::new`] wraps the
+//! items. The aggregator calls [`FlexSettlement::check_against`] with the orders it
+//! accepted. It gets back one Accepted or Disputed status per item, or *Missing Settlement
+//! Items* if an order of the period is not settled `[UFTP §3.10.1]`. The figures the DSO
+//! computes (delivered power, deficiency, penalty) are transported, not computed;
+//! [`SettlementIsp`] says how their signs are read.
 //!
 //! ## Power
 //!
 //! Every power is an `i64` in watts, positive for consumption `[UFTP §4.2.1]`: a request
 //! for 500 kW less is `-500_000`. The XSD's `xs:integer` is unbounded; a power outside the
 //! `i64` range is refused when parsed, never clamped.
+//!
+//! ## Features
+//!
+//! `cs1` (default) adds keys, [`seal`] and [`open`], the [`Directory`], [`Endpoint`],
+//! [`Outbox`] and [`ReplayGuard`]. Without it the crate is the messages, their rules and XML,
+//! the ISP grid and the flow and settle helpers. `http` adds `uftp::http` and turns on `cs1`.
 //!
 //! ## Keys
 //!
@@ -116,30 +127,54 @@
 //! with a DNSSEC-validating resolver of your choice.
 
 #![forbid(unsafe_code)]
+// Without `cs1` there is no way from bytes to a message: these must not compile.
+#![cfg_attr(not(feature = "cs1"), doc = "```compile_fail\nuse uftp::open;\n```")]
+#![cfg_attr(not(feature = "cs1"), doc = "```compile_fail\nuse uftp::Opened;\n```")]
+#![cfg_attr(
+    not(feature = "cs1"),
+    doc = "```compile_fail\nuse uftp::SignedMessage;\n```"
+)]
+// Without `cs1` nothing reads XML: the only way in is `open`, which verifies first.
+#![cfg_attr(not(feature = "cs1"), allow(dead_code))]
 // docs.rs labels feature-gated items (`http`) on its nightly toolchain.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+#[cfg(feature = "cs1")]
 mod cs1;
+#[cfg(feature = "cs1")]
 mod directory;
+#[cfg(feature = "cs1")]
 mod endpoint;
+#[cfg(feature = "cs1")]
 mod envelope;
 mod error;
 mod flow;
 #[cfg(feature = "http")]
+#[cfg_attr(docsrs, doc(cfg(feature = "http")))]
 pub mod http;
 mod isp;
 pub mod msg;
+#[cfg(feature = "cs1")]
 mod outbox;
 mod reason;
+#[cfg(feature = "cs1")]
 mod replay;
 mod settle;
 pub mod transport;
 mod types;
 mod xml;
 
+#[cfg(feature = "cs1")]
+#[cfg_attr(docsrs, doc(cfg(feature = "cs1")))]
 pub use cs1::{PublicKeys, SigningKey, VerifyingKey};
+#[cfg(feature = "cs1")]
+#[cfg_attr(docsrs, doc(cfg(feature = "cs1")))]
 pub use directory::{Directory, IntoKeys, KeyLookupError, MAX_KEYS, Participant, dns};
+#[cfg(feature = "cs1")]
+#[cfg_attr(docsrs, doc(cfg(feature = "cs1")))]
 pub use endpoint::Endpoint;
+#[cfg(feature = "cs1")]
+#[cfg_attr(docsrs, doc(cfg(feature = "cs1")))]
 pub use envelope::{OpenOptions, Opened, SignedMessage, open, seal};
 pub use error::{Disposition, RejectKind, Rejection};
 pub use flow::Market;
@@ -152,8 +187,12 @@ pub use msg::metering::*;
 pub use msg::{
     DecodeOptions, FlexHeader, Message, Metadata, Reply, ResponseHeader, UnexpectedMessage,
 };
+#[cfg(feature = "cs1")]
+#[cfg_attr(docsrs, doc(cfg(feature = "cs1")))]
 pub use outbox::Outbox;
 pub use reason::RejectionReason;
+#[cfg(feature = "cs1")]
+#[cfg_attr(docsrs, doc(cfg(feature = "cs1")))]
 pub use replay::ReplayGuard;
 pub use types::{
     AcceptedDisputed, AcceptedRejected, ActivationFactor, Amount, AvailableRequested, Currency,

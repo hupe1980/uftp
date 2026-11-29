@@ -1,5 +1,6 @@
 //! The decoder never panics and never accepts garbage, whatever the bytes. The bytes are
 //! signed correctly, so they reach the inner decoder (the worst case: the signature holds).
+#![cfg(feature = "cs1")]
 
 mod common;
 

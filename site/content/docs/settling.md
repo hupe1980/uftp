@@ -27,7 +27,8 @@ settlement.contract_settlements = contracts; // the 3.1.0 XSD requires one (SS-0
 ```
 
 `order.settlement` copies everything the item repeats from the order: OrderReference, Period,
-CongestionPoint, ContractID, D-PrognosisMessageID, BaselineReference and Price. Without the
+CongestionPoint, ContractID, D-PrognosisMessageID and BaselineReference. Its Price is the
+order's Price × ActivationFactor ([partial activation](#partial-activation)). Without the
 order (in a test, say), `FlexOrderSettlement::new(reference, period, point, price, isps)`
 gives the same defaults.
 
@@ -51,7 +52,8 @@ by MessageID.
   first difference, when:
   - it has no OrderReference, or its order was already settled by an earlier item;
   - no accepted order has its reference;
-  - its Period, CongestionPoint, Currency or Price differs from the order's;
+  - its Period, CongestionPoint or Currency differs from the order's;
+  - its Price is 0.0001 or more away from the order's Price × ActivationFactor;
   - its NetSettlement is not Price − Penalty;
   - it settles an ISP the order does not cover;
   - its OrderedFlexPower is a watt or more away from the order's power × ActivationFactor.
@@ -60,6 +62,20 @@ by MessageID.
 
 uftp does not check what the DSO computes (delivered power, deficiency, penalty). Where your
 accounting disagrees, replace the status with `item.dispute("Our meter reads …")`.
+
+## Partial activation
+
+An order at ActivationFactor 0.80 copies the option's ISPs and price unchanged (§4.2.24).
+The factor is applied once, at settlement, to the power and the price (§2.4.4,
+[SS-26](@/docs/specification-notes.md)):
+
+| Option and order | Settlement item |
+|---|---|
+| Power −300 000 W, Price 95.00 | OrderedFlexPower −240 000 W, Price 76.00 |
+
+The check compares with the exact product and accepts a price within one 0.0001 step and a
+power within one watt of it. `order.settlement` rounds the price half to even and keeps the
+order price's decimals.
 
 ## Signs
 

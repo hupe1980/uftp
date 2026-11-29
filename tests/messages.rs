@@ -3,6 +3,7 @@
 //! One real refusal per `RejectKind` and per §3.5 `RejectionReason`, produced by the
 //! library itself, except the two reasons that only the integrator's own state can decide
 //! (Barred Sender, Reference Message Revoked). Review a change with `cargo insta review`.
+#![cfg(feature = "cs1")]
 
 mod common;
 

@@ -1,4 +1,5 @@
 //! `Endpoint`: one receive pipeline, in the order the specification needs .
+#![cfg(feature = "cs1")]
 
 mod common;
 

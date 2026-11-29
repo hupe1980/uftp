@@ -3,11 +3,16 @@
 use std::fmt;
 use std::num::NonZeroU32;
 
-use jiff::{SignedDuration, Timestamp};
+use jiff::SignedDuration;
+#[cfg(feature = "cs1")]
+use jiff::Timestamp;
 
+#[cfg(feature = "cs1")]
 use crate::envelope::Opened;
+#[cfg(feature = "cs1")]
 use crate::msg::{Message, Reply};
 use crate::reason::RejectionReason;
+#[cfg(feature = "cs1")]
 use crate::types::MessageUuid;
 
 /// What kind of failure a [`Rejection`] is, and so how it travels back to the sender.
@@ -82,6 +87,7 @@ pub struct Rejection {
     reason: Option<RejectionReason>,
     location: Option<String>,
     message: String,
+    #[cfg(feature = "cs1")]
     bounce: Option<Box<Opened>>,
     /// Whole seconds, rounded up, at least 1 (RFC 9110 §10.2.3 delay-seconds).
     retry_after: Option<NonZeroU32>,
@@ -99,6 +105,7 @@ impl Rejection {
             reason: None,
             location: None,
             message: message.into(),
+            #[cfg(feature = "cs1")]
             bounce: None,
             retry_after: None,
         }
@@ -136,6 +143,7 @@ impl Rejection {
         Self::rule(reason, rule, message)
     }
 
+    #[cfg(feature = "cs1")]
     pub(crate) fn with_bounce(mut self, opened: Opened) -> Self {
         if self.kind == RejectKind::Rule {
             self.bounce = Some(Box::new(opened));
@@ -220,6 +228,8 @@ impl Rejection {
     /// The verified message this rejection is about, when it was raised after the
     /// signature verified: with its sealed bytes, as evidence of what was rejected
     /// (`[UFTP §3.5]`).
+    #[cfg(feature = "cs1")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "cs1")))]
     #[must_use]
     pub fn opened(&self) -> Option<&Opened> {
         self.bounce.as_deref()
@@ -228,6 +238,8 @@ impl Rejection {
     /// The signed-to-be Rejected response to send back, addressed to the verified sender
     /// (`[UFTP §4.2.2 SenderDomain]`). `None` when the rejection was raised before the signature verified
     /// (`[UFTP App. 4 §4]`), and for responses and TestMessages, which are never answered.
+    #[cfg(feature = "cs1")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "cs1")))]
     #[must_use]
     pub fn response(&self, message_id: MessageUuid, timestamp: Timestamp) -> Option<Message> {
         let opened = self.bounce.as_deref()?;

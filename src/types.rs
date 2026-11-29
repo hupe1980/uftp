@@ -349,7 +349,8 @@ impl fmt::Display for Amount {
 }
 
 /// The share of an offer option that is activated, 0.01 to 1.00 with at most two fraction
-/// digits `[XSD ActivationFactorType]`.
+/// digits `[XSD ActivationFactorType]`. The order copies the option's power and price; the
+/// factor scales both once, at settlement (SS-26).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ActivationFactor(Decimal);
 

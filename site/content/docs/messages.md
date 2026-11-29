@@ -77,6 +77,11 @@ let offer = request.offer(new_id(), now, expires, Currency::EUR, options);
 let order = offer.order(Some("A"), ActivationFactor::FULL, new_id(), now, "ORD-1")?;
 ```
 
+Without a preceding message: `FlexOffer::unsolicited` (a market platform) and
+`FlexOrder::unsolicited` (a direct order under the market contract, §3.8.5). The aggregator
+withdraws an offer with `offer.revoke(new_id(), now)`. Options allow partial activation with
+`OfferOption::new(…).with_min_activation_factor(…)`.
+
 On the receiving side, `check_against` compares a message with the one it references:
 - **`offer.check_against(&request)`**: the parties, period, congestion point, ISP length
   and zone. It also checks that the request had not expired, and that the offer touches a

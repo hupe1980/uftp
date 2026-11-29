@@ -36,6 +36,7 @@ The ids appear in the API documentation and in rejection rules.
 | SS-23 | The PDF's FlexSettlementResponse has ContractSettlementStatus; the XSD does not | Not sent or read |
 | SS-24 | OrderReference is optional on the settlement in the XSD, required in the PDF | Read as optional; the constructors set it; `check_against` disputes an item without one |
 | SS-25 | No sign for DeliveredFlexPower, PowerDeficiency and Penalty; the §2.6.2 example uses magnitudes | Delivered and deficiency take OrderedFlexPower's sign, Penalty is positive; see [Settling](@/docs/settling.md#signs) |
+| SS-26 | Partial activation: §2.4.4 and §3.8.5 scale the order's ISPs and price; §4.2.24 requires both copied from the offer unchanged, and the AGR "must" reject a changed list | The order copies (as Shapeshifter's validators require); the ActivationFactor scales OrderedFlexPower and Price once, at settlement; see [Settling](@/docs/settling.md#partial-activation) |
 
 Findings about the reference library (SH-01 to SH-10) are on
 [Interoperability](@/docs/interoperability.md).

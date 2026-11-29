@@ -4,6 +4,31 @@ All notable changes to this crate. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/), and before 1.0 a minor version may break the API.
 
+## [0.3.0] - 2026-11-29
+
+### Breaking
+
+- The signing stack is the default feature `cs1`. With `default-features = false` the crate
+  is the messages, their rules and XML, the ISP grid and the flow and settle helpers,
+  without ed25519-dalek, base64 or zeroize (and their BSD-3-Clause and Unicode-3.0
+  licences). `http` turns `cs1` on. `Rejection::{opened, response}` need `cs1`.
+- `FlexOrder::settlement` sets Price to the order's Price × ActivationFactor (spec note
+  SS-26).
+
+### Added
+
+- `FlexOffer::unsolicited`, `FlexOrder::unsolicited` and `FlexOffer::revoke`.
+- `OfferOption::with_min_activation_factor`.
+- Spec note SS-26: partial activation is applied once, at settlement, to power and price.
+
+### Fixed
+
+- `FlexSettlement::check_against` disputed every partially activated item whose price
+  followed §2.4.4. It now accepts a price within 0.0001 of the order's Price ×
+  ActivationFactor.
+
+[0.3.0]: https://github.com/hupe1980/uftp/releases/tag/v0.3.0
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

@@ -39,6 +39,12 @@ jobs:
         run: |
           cargo test --locked
           cargo test --all-features --locked
+      - name: Without signing (cs1 off)
+        run: |
+          cargo clippy --no-default-features --all-targets
+          cargo test --no-default-features --locked
+          cargo check --no-default-features --features http --locked
+          if cargo tree -e normal --no-default-features --prefix none | grep -E '^(ed25519-dalek|curve25519-dalek|sha2|base64|zeroize) v'; then exit 1; fi
       - name: Release-mode performance check
         run: cargo test --release --locked --test robustness one_megabyte
       - name: Examples

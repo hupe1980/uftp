@@ -1,8 +1,9 @@
 //! The simple types refuse what the XSD forbids. Each case below was
-//! chosen to catch a mutant that survived the rest of the suite .
+//! chosen to catch a mutant that survived the rest of the suite.
 
 mod common;
 
+#[cfg(feature = "cs1")]
 use base64::Engine as _;
 use common::*;
 use uftp::*;
@@ -93,6 +94,7 @@ fn decimals_name_the_lexical_problem() {
     );
 }
 
+#[cfg(feature = "cs1")]
 #[test]
 fn integers_and_positive_integers_say_which_is_wrong() {
     let with = |attr: &str, value: &str| {
@@ -117,6 +119,7 @@ fn integers_and_positive_integers_say_which_is_wrong() {
     assert_eq!(e.location(), Some("FlexRequest/@Version"));
 }
 
+#[cfg(feature = "cs1")]
 #[test]
 fn a_metering_value_names_the_lexical_problem() {
     let inner = Message::from(metering()).encode().unwrap();
@@ -127,6 +130,7 @@ fn a_metering_value_names_the_lexical_problem() {
     assert!(e.to_string().contains("is not a decimal number"), "{e}");
 }
 
+#[cfg(feature = "cs1")]
 #[test]
 fn accessors_return_what_was_built() {
     let grid = DayGrid::new(

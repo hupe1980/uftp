@@ -117,7 +117,8 @@ match endpoint.receive(document.as_bytes(), now, directory.lookup()) {
   <p>
     The library does no I/O: ids, clocks and keys come from you, and the network is yours.
     With the <code>http</code> feature it maps onto the <code>http</code> crate's types, so a
-    handler in axum, hyper or any framework on <code>http</code> 1.x is a few lines.
+    handler in axum, hyper or any framework on <code>http</code> 1.x is a few lines. Without
+    default features it is the messages and their rules alone, with no signing stack.
   </p>
   <p><a class="more" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Walk through it →</a></p>
 </section>

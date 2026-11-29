@@ -1,6 +1,7 @@
 //! The receive side answers the way UFTP 3.1.0 App. 4 §4 and §3.5 say: transport errors
 //! before the message is trusted, Rejected responses after. Tests are marked with the
 //! requirement they enforce (`complete-protocol/SR-…`).
+#![cfg(feature = "cs1")]
 
 mod common;
 

@@ -11,12 +11,19 @@ If *DSO*, *aggregator*, *ISP* or *congestion point* are new, read
 
 ```toml
 [dependencies]
-uftp = "0.2"
+uftp = "0.3"
 # For an HTTP endpoint on the `http` 1.x types (axum, hyper, reqwest, ureq):
-# uftp = { version = "0.2", features = ["http"] }
+# uftp = { version = "0.3", features = ["http"] }
+# Only the messages, their rules and XML, without keys or signing:
+# uftp = { version = "0.3", default-features = false }
 ```
 
-Rust 1.88 or later. The default build has no async runtime and no network crate.
+Rust 1.88 or later. No build has an async runtime or a network crate.
+
+| Feature | Default | Adds |
+|---|---|---|
+| `cs1` | on | keys, `seal` and `open`, the directory, `Endpoint`, outbox and replay guard |
+| `http` | off | the `http` 1.x mapping; turns on `cs1` |
 
 ## One request, end to end
 

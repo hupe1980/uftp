@@ -1,5 +1,6 @@
 //! One test per acceptance scenario of the security requirements in
 //! the wire-core feature (markers `wire-core/SR-###`).
+#![cfg(feature = "cs1")]
 
 mod common;
 

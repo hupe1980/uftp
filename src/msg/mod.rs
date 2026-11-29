@@ -73,8 +73,8 @@ const CRO: &[Role] = &[Role::Cro];
 ///
 /// ```
 /// # use uftp::*;
-/// # fn handle(opened: Opened) -> Result<(), UnexpectedMessage> {
-/// let request: FlexRequest = opened.into_message().try_into()?;
+/// # fn handle(message: Message) -> Result<(), UnexpectedMessage> {
+/// let request: FlexRequest = message.try_into()?;
 /// # Ok(()) }
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
