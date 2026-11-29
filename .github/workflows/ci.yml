@@ -57,7 +57,7 @@ jobs:
           if cargo tree -e normal --prefix none --features http | grep -E '^(tokio|reqwest|hyper|mio) v'; then exit 1; fi
 
   interop:
-    name: Interop (Shapeshifter 3.2.2 votes)
+    name: Interop (Shapeshifter 3.7.0 votes)
     runs-on: ubuntu-latest
     # The harness runs third-party Java: read-only token, no secrets.
     permissions:
