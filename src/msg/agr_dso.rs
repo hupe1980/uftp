@@ -925,8 +925,9 @@ pub struct SettlementIsp {
     /// The flex power delivered, as determined by the DSO; read with the sign of
     /// `ordered_flex_power` (SS-25).
     pub delivered_flex_power: i64,
-    /// Flex power sold but not delivered (default 0); read with the sign of
-    /// `ordered_flex_power` (SS-25).
+    /// Flex power sold but not delivered (default 0). It carries the order's sign: for
+    /// an order of less consumption it is 0 or negative. The specification leaves the sign
+    /// open (spec note SS-25).
     pub power_deficiency: i64,
 }
 
