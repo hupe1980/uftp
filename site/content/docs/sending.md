@@ -51,6 +51,11 @@ send, so that its response is matched to it and responses to anything else are r
 endpoint.sent(&message, now);
 ```
 
+## Settlements
+
+Build the month's FlexSettlement from your orders with `order.settlement(isps)` and
+`FlexSettlement::new`; see [Settling](@/docs/settling.md).
+
 ## Prices
 
 `Amount` keeps the scale you write. Shapeshifter receivers refuse a price that does not have

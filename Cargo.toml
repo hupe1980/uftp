@@ -1,8 +1,8 @@
 [package]
 name = "uftp"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-rust-version = "1.96"
+rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
 description = "UFTP 3.1, the USEF Flex Trading Protocol (LF Energy Shapeshifter), in Rust: all 26 messages, CS1 signing and a receive pipeline for DSOs and aggregators."
 repository = "https://github.com/hupe1980/uftp"

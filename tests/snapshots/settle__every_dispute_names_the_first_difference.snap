@@ -1,0 +1,13 @@
+---
+source: tests/settle.rs
+expression: table
+---
+no reference: The item names no OrderReference.
+unknown order: No accepted order `ORD-9` between these parties for 2026-12-01 to 2026-12-31.
+period: Period 2026-12-02 is not order `ORD-1`'s 2026-12-01.
+congestion point: CongestionPoint `ean.871685900012636544` is not order `ORD-1`'s `ean.871685900012636543`.
+currency: The settlement is in USD; order `ORD-1` is in EUR.
+price: Price 90 is not order `ORD-1`'s 95.00.
+net (the §2.6.2 table's negative penalty): NetSettlement 84 is not Price − Penalty (95.00 − (-11) = 106.00).
+ISP outside the order: ISP 77 is not in order `ORD-1`.
+ordered power: OrderedFlexPower at ISP 69 is -310000 W; order `ORD-1` ordered -300000 W.

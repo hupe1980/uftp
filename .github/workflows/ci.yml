@@ -126,5 +126,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@1.96
+      - uses: dtolnay/rust-toolchain@1.88
       - run: cargo check --all-features --locked
+      - run: cargo test --all-features --locked --no-run

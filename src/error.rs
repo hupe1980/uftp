@@ -256,10 +256,12 @@ impl From<&Rejection> for String {
 }
 
 /// Received text as it may appear inside a rejection: between backticks, with control
-/// characters, bidirectional controls and the backtick escaped, and cut after
-/// [`QUOTE_CHARS`] characters with `…`. A rejection's text is logged and sent back, so
-/// the sender must not be able to forge a log line (CWE-117), disguise text (Trojan
-/// Source, CVE-2021-42574) or make the text as large as its document.
+/// characters, bidirectional controls and the backtick escaped, and cut with `…` after
+/// [`QUOTE_CHARS`] characters or [`QUOTE_BYTES`] bytes of escaped text, whichever comes
+/// first. A rejection's text is logged and sent back, so the sender must not be able to
+/// forge a log line (CWE-117), disguise text (Trojan Source, CVE-2021-42574) or make the
+/// text as large as its document. The byte bound matters because one escaped character
+/// can take up to ten bytes (`\u{202e}`).
 pub(crate) fn quote<S: AsRef<str> + ?Sized>(s: &S) -> Quoted<'_> {
     Quoted(s.as_ref(), true)
 }
@@ -273,28 +275,37 @@ pub(crate) fn name<S: AsRef<str> + ?Sized>(s: &S) -> Quoted<'_> {
 /// How many characters of a received value a rejection shows.
 pub(crate) const QUOTE_CHARS: usize = 64;
 
+/// How many bytes of escaped text a rejection shows of one received value.
+pub(crate) const QUOTE_BYTES: usize = 128;
+
 /// See [`quote`].
 pub(crate) struct Quoted<'a>(&'a str, bool);
 
 impl fmt::Display for Quoted<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use fmt::Write as _;
         let tick = if self.1 { "`" } else { "" };
         f.write_str(tick)?;
-        let mut chars = self.0.chars();
-        for c in chars.by_ref().take(QUOTE_CHARS) {
+        let mut written = 0;
+        let mut piece = String::new();
+        for (i, c) in self.0.chars().enumerate() {
+            piece.clear();
             match c {
-                '`' => f.write_str("\\`")?,
-                c if c.is_control() => write!(f, "{}", c.escape_debug())?,
+                '`' => piece.push_str("\\`"),
+                c if c.is_control() => write!(piece, "{}", c.escape_debug())?,
                 '\u{061C}'
                 | '\u{200E}'
                 | '\u{200F}'
                 | '\u{2028}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}' => write!(f, "{}", c.escape_unicode())?,
-                c => write!(f, "{c}")?,
+                | '\u{2066}'..='\u{2069}' => write!(piece, "{}", c.escape_unicode())?,
+                c => piece.push(c),
             }
-        }
-        if chars.next().is_some() {
-            f.write_str("…")?;
+            if i == QUOTE_CHARS || written + piece.len() > QUOTE_BYTES {
+                f.write_str("…")?;
+                break;
+            }
+            written += piece.len();
+            f.write_str(&piece)?;
         }
         f.write_str(tick)
     }
@@ -333,6 +344,20 @@ mod quote_tests {
             quote("Müller 🔌 \u{fffd}").to_string(),
             "`Müller 🔌 \u{fffd}`"
         );
+    }
+
+    #[test]
+    fn cuts_escape_heavy_text_by_bytes() {
+        // Each of these escapes to several bytes; 64 of them would exceed the budget.
+        for c in ['\u{202e}', '\u{85}', '`', '🔌'] {
+            let q = quote(&c.to_string().repeat(200)).to_string();
+            assert!(
+                q.len() <= super::QUOTE_BYTES + "``…".len(),
+                "{c:?}: {}",
+                q.len()
+            );
+            assert!(q.ends_with("…`"), "{q}");
+        }
     }
 
     #[test]

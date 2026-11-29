@@ -11,12 +11,12 @@ If *DSO*, *aggregator*, *ISP* or *congestion point* are new, read
 
 ```toml
 [dependencies]
-uftp = "0.1"
+uftp = "0.2"
 # For an HTTP endpoint on the `http` 1.x types (axum, hyper, reqwest, ureq):
-# uftp = { version = "0.1", features = ["http"] }
+# uftp = { version = "0.2", features = ["http"] }
 ```
 
-Rust 1.96 or later. The default build has no async runtime and no network crate.
+Rust 1.88 or later. The default build has no async runtime and no network crate.
 
 ## One request, end to end
 
@@ -81,11 +81,12 @@ match endpoint.receive(body, now, directory.lookup()) {
 ```
 
 `examples/loopback.rs` runs a whole trade this way: request, offer, order, a replayed order,
-and a settlement, each answered.
+and a settlement the aggregator checks item by item, each answered.
 
 ## Next
 
 - [Receiving](@/docs/receiving.md): what each step checks, and the HTTP mapping.
 - [Messages](@/docs/messages.md): all 26 types, constructors and flow helpers.
+- [Settling](@/docs/settling.md): the month's settlement, built and checked.
 - [Interoperability](@/docs/interoperability.md): before you connect to a Shapeshifter
   deployment.

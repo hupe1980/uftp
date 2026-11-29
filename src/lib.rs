@@ -83,7 +83,8 @@
 //! state, such as a revoked offer, are yours to raise with [`Rejection::because`].
 //!
 //! A refusal's text is one line you can log and send back: received values are escaped
-//! and cut after 64 characters, and no refusal is longer than 512 bytes.
+//! and cut after 64 characters or 128 escaped bytes, and no refusal is longer than 512
+//! bytes.
 //!
 //! ## Sending
 //!
@@ -91,6 +92,22 @@
 //! messages with the constructors ([`FlexHeader::new`], [`FlexRequest::new`]) and the flow
 //! helpers ([`FlexRequest::offer`], [`FlexOffer::order`]). [`transport`] has the content
 //! type, the paths and [`transport::Delivery`] for the status you get back.
+//!
+//! ## Settling
+//!
+//! Each month the DSO settles its orders. [`FlexOrder::settlement`] turns an order into
+//! an item, and [`FlexSettlement::new`] wraps the items. The aggregator calls
+//! [`FlexSettlement::check_against`] with the orders it accepted. It gets back one
+//! Accepted or Disputed status per item, or *Missing Settlement Items* if an order of the
+//! period is not settled `[UFTP §3.10.1]`. The figures the DSO computes (delivered power,
+//! deficiency, penalty) are transported, not computed; [`SettlementIsp`] says how their
+//! signs are read.
+//!
+//! ## Power
+//!
+//! Every power is an `i64` in watts, positive for consumption `[UFTP §4.2.1]`: a request
+//! for 500 kW less is `-500_000`. The XSD's `xs:integer` is unbounded; a power outside the
+//! `i64` range is refused when parsed, never clamped.
 //!
 //! ## Keys
 //!
@@ -115,6 +132,7 @@ pub mod msg;
 mod outbox;
 mod reason;
 mod replay;
+mod settle;
 pub mod transport;
 mod types;
 mod xml;

@@ -13,7 +13,7 @@
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- Pinned exactly (005 SR-001). -->
-    <shapeshifter.version>3.2.2</shapeshifter.version>
+    <shapeshifter.version>3.7.0</shapeshifter.version>
   </properties>
 
   <dependencies>

@@ -30,9 +30,12 @@ The ids appear in the API documentation and in rejection rules.
 | SS-17 | "Already Submitted" is a rejection reason for a copy that counts as submitted | Reported as a rejection with that reason |
 | SS-18 | A Rejected AGRPortfolioQueryResponse cannot be XSD-valid (DSO-View is required) | Written and read without views |
 | SS-19 | A Rejected FlexSettlementResponse must still list order statuses | Every order settlement is disputed, with the reason |
-| SS-20 | FlexSettlement has no TimeZone or ISP-Duration | Its ISPs are read in the market's grid (`Market::check`); each Period must lie in PeriodStart…PeriodEnd |
-| SS-21 | The reference library ships a metering schema with 16-digit EANs | uftp follows the specification's 18 digits |
+| SS-20 | FlexSettlement has no TimeZone or ISP-Duration ([#38](https://github.com/shapeshifter/shapeshifter-specification/issues/38)) | Its ISPs are read in the market's grid (`Market::check`); each Period must lie in PeriodStart…PeriodEnd |
+| SS-21 | The reference library ships a metering schema with 16-digit EANs (fixed in 3.6.0) | uftp follows the specification's 18 digits |
 | SS-22 | The FlexOrder use case lists Disposition reasons; FlexOrder ISPs have no Disposition | Not applied to orders |
+| SS-23 | The PDF's FlexSettlementResponse has ContractSettlementStatus; the XSD does not | Not sent or read |
+| SS-24 | OrderReference is optional on the settlement in the XSD, required in the PDF | Read as optional; the constructors set it; `check_against` disputes an item without one |
+| SS-25 | No sign for DeliveredFlexPower, PowerDeficiency and Penalty; the §2.6.2 example uses magnitudes | Delivered and deficiency take OrderedFlexPower's sign, Penalty is positive; see [Settling](@/docs/settling.md#signs) |
 
 Findings about the reference library (SH-01 to SH-10) are on
 [Interoperability](@/docs/interoperability.md).

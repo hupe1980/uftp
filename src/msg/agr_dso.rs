@@ -25,7 +25,11 @@ use crate::xml::writer::Writer;
 
 /// An ISP element with one power value in watts; positive is consumption
 /// `[UFTP §4.2.1]`. Used by D-Prognosis, FlexReservationUpdate, FlexOffer options and
-/// FlexOrder.
+/// FlexOrder. In a FlexOffer and FlexOrder it is the flex power: negative for less
+/// consumption or more production, as in the request's `-500_000` for "500 kW less".
+///
+/// A power is an `i64` in watts; a document with a power outside the `i64` range is
+/// refused when it is parsed, never clamped (the XSD's `xs:integer` is unbounded).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PowerIsp {
     /// Which ISPs.
@@ -50,7 +54,10 @@ impl PowerIsp {
 }
 
 /// An ISP element of a FlexRequest: the power range the DSO can accept, and whether it
-/// asks for flexibility there.
+/// asks for flexibility there. Signed per `[UFTP §4.2.1]`: positive is consumption.
+///
+/// A power is an `i64` in watts; a document with a power outside the `i64` range is
+/// refused when it is parsed, never clamped (the XSD's `xs:integer` is unbounded).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FlexRequestIsp {
     /// Which ISPs.
@@ -883,26 +890,52 @@ simple_response!(
 // ---------------------------------------------------------------------------------------
 
 /// Per ISP of an order settlement: baseline, ordered, actual and delivered power in watts.
+///
+/// **Signs.** Every power follows `[UFTP §4.2.1]`: positive is consumption. The two flex
+/// figures the specification leaves unsigned are read like the ordered power next to
+/// them: DeliveredFlexPower and PowerDeficiency carry the sign of OrderedFlexPower. For
+/// an order of 300 kW less consumption, of which 280 kW was delivered:
+///
+/// | Field | Watts |
+/// |---|---|
+/// | `ordered_flex_power` | −300 000 |
+/// | `delivered_flex_power` | −280 000 |
+/// | `power_deficiency` | −20 000 |
+///
+/// The informative table of §2.6.2 writes delivered flex and deficiency as magnitudes,
+/// and the specification states no sign for them (spec note SS-25). uftp transports these
+/// values as written and neither computes nor checks them. Agree the reading with your
+/// counterpart.
+///
+/// A power is an `i64` in watts; a document with a power outside the `i64` range is
+/// refused when it is parsed, never clamped (the XSD's `xs:integer` is unbounded).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettlementIsp {
     /// Which ISPs.
     pub span: IspSpan,
-    /// The baseline forecast.
+    /// The baseline forecast for the AGR's portfolio; positive is consumption.
     pub baseline_power: i64,
-    /// The flex power ordered.
+    /// The flex power ordered "as per the referenced FlexOrder": the order's power ×
+    /// its ActivationFactor, negative for a reduction of consumption.
     pub ordered_flex_power: i64,
-    /// The measured power allocated to the AGR.
+    /// The measured power allocated to the AGR; positive is consumption.
     pub actual_power: i64,
-    /// The flex power delivered, as determined by the DSO.
+    /// The flex power delivered, as determined by the DSO; read with the sign of
+    /// `ordered_flex_power` (SS-25).
     pub delivered_flex_power: i64,
-    /// Sold but not delivered (default 0).
+    /// Flex power sold but not delivered (default 0); read with the sign of
+    /// `ordered_flex_power` (SS-25).
     pub power_deficiency: i64,
 }
 
-/// The settlement of one FlexOrder for one day.
+/// The settlement of one FlexOrder for one day `[UFTP §4.2.28]`. Build it with
+/// [`FlexOrder::settlement`], and check a received one with
+/// [`FlexSettlement::check_against`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlexOrderSettlement {
-    /// The DSO's order number.
+    /// The DSO's order number, the order's own OrderReference. The PDF requires it and
+    /// the aggregator matches on it; the XSD makes it optional (SS-24). Every
+    /// constructor sets it.
     pub order_reference: Option<String>,
     /// The day.
     pub period: Date,
@@ -910,21 +943,26 @@ pub struct FlexOrderSettlement {
     pub contract_id: Option<String>,
     /// The D-Prognosis used as baseline, if agreed.
     pub d_prognosis_message_id: Option<MessageUuid>,
-    /// Another baseline method; the place for a flex-baseline method id.
+    /// Another baseline method; for example a baseline method id such as `mbma@1`.
     pub baseline_reference: Option<String>,
     /// The congestion point.
     pub congestion_point: EntityAddress,
     /// The accepted price.
     pub price: Amount,
-    /// The penalty for a power deficiency (default 0).
+    /// The penalty for a power deficiency (default 0): the amount deducted from the
+    /// price, so positive (SS-25).
     pub penalty: Amount,
-    /// Price minus penalty.
+    /// Price minus penalty `[UFTP §4.2.28]`.
     pub net_settlement: Amount,
     /// Per-ISP figures.
     pub isps: Vec<SettlementIsp>,
 }
 
-/// Per ISP of a contract settlement.
+/// Per ISP of a contract settlement: the reserved, requested, available, offered and
+/// ordered flex power under a bilateral contract.
+///
+/// A power is an `i64` in watts; a document with a power outside the `i64` range is
+/// refused when it is parsed, never clamped (the XSD's `xs:integer` is unbounded).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContractSettlementIsp {
     /// Which ISPs.
@@ -965,6 +1003,9 @@ pub struct ContractSettlement {
 /// The XSD derives it from the response type, so it carries `Result` and an optional
 /// `RejectionReason` (spec note SS-01). It also requires at least one contract settlement
 /// (SS-02); see [`DecodeOptions::allow_empty_contract_settlement`].
+///
+/// Build it with [`FlexSettlement::new`] from [`FlexOrder::settlement`] items. The
+/// aggregator answers it after [`FlexSettlement::check_against`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlexSettlement {
     /// The common metadata.
@@ -1221,7 +1262,9 @@ impl Wire for FlexSettlement {
     }
 }
 
-/// The aggregator accepts or disputes one order settlement.
+/// The aggregator accepts or disputes one order settlement. Build it with
+/// [`FlexOrderSettlement::accept`] or [`FlexOrderSettlement::dispute`], or get one per
+/// item from [`FlexSettlement::check_against`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlexOrderSettlementStatus {
     /// The DSO's order number.
@@ -1233,6 +1276,10 @@ pub struct FlexOrderSettlementStatus {
 }
 
 /// The aggregator's answer to a FlexSettlement `[XSD FlexSettlementResponseType]`.
+///
+/// The PDF (§4.2.29) also lists ContractSettlementStatus elements. The 3.1.0 XSD has
+/// none, so they cannot be sent (spec note SS-23). A contract settlement is answered
+/// only through the message's Result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlexSettlementResponse {
     header: ResponseHeader,

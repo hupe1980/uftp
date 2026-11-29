@@ -98,17 +98,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .expect("a request is answered");
     dso.receive(&agr.send(answer, now)?, now, &dir);
 
-    // 2. AGR → DSO: two mutually exclusive options.
+    // 2. AGR → DSO: two mutually exclusive options, each also orderable at half.
     let option = |reference: &str, power: i64, price: &str| -> Result<OfferOption, Rejection> {
-        Ok(OfferOption {
-            option_reference: reference.into(),
-            price: price.parse()?,
-            min_activation_factor: "0.5".parse()?,
-            isps: vec![PowerIsp {
-                span: IspSpan::new(69, 8)?,
-                power,
-            }],
-        })
+        let isps = vec![PowerIsp {
+            span: IspSpan::new(69, 8)?,
+            power,
+        }];
+        let mut option = OfferOption::new(reference, price.parse()?, isps);
+        option.min_activation_factor = "0.5".parse()?;
+        Ok(option)
     };
     let offer = request.offer(
         id(),
@@ -159,75 +157,69 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // The same order delivered twice is recognised, not executed twice.
-    let (status, _) = agr.receive(&dso.send(order, now)?, now, &dir);
+    let (status, _) = agr.receive(&dso.send(order.clone(), now)?, now, &dir);
     println!(
         "   a second delivery of the order: HTTP {status} ({:?})",
         Delivery::of(status)
     );
 
-    // 4. DSO → AGR: the month's settlement of the order and of the reservation contract.
-    let meta = Metadata::new(dso.domain(), agr.domain(), now, id());
-    let settlement = settle(&received, meta)?;
+    // 4. DSO → AGR: the month's settlement. The DSO measured 280 kW of the 300 kW.
+    let mut settlement = FlexSettlement::new(
+        Metadata::new(dso.domain(), agr.domain(), now, id()),
+        "2026-12-01".parse()?,
+        "2026-12-31".parse()?,
+        Currency::EUR,
+        vec![order.settlement(vec![SettlementIsp {
+            span: IspSpan::new(69, 8)?,
+            baseline_power: 400_000,
+            ordered_flex_power: -300_000,
+            actual_power: 120_000,
+            delivered_flex_power: -280_000,
+            power_deficiency: -20_000,
+        }])],
+    );
+    settlement.contract_settlements = vec![reservation(&order)?]; // the 3.1.0 XSD insists (SS-02)
+
+    // The AGR checks every item against the orders it accepted, then answers.
     let (_, Some(opened)) = agr.receive(&dso.send(settlement, now)?, now, &dir) else {
         return Err("the settlement was refused".into());
     };
-    let answer = opened
-        .reply(Reply::accepted(id(), now))
-        .expect("a settlement is answered");
+    let settlement: FlexSettlement = opened.message().clone().try_into()?;
+    let answer: Message = match settlement.check_against([&received]) {
+        Ok(statuses) => settlement
+            .reply(Reply::accepted(id(), now), statuses)
+            .into(),
+        Err(missing) => opened
+            .reject(missing)
+            .response(id(), now)
+            .expect("a rule answer"),
+    };
     let (status, Some(opened)) = dso.receive(&agr.send(answer, now)?, now, &dir) else {
         return Err("the settlement response was refused".into());
     };
     let r: FlexSettlementResponse = opened.into_message().try_into()?;
     println!(
-        "4. DSO: settlement {} (HTTP {status}), order {:?}",
+        "4. DSO: settlement {} (HTTP {status}), order {} {:?}",
         r.header().result(),
+        received.order_reference,
         r.statuses[0].disposition
     );
     Ok(())
 }
 
-/// The month's settlement of `order`, and of the reservation contract the 3.1.0 XSD
-/// insists on (SS-02).
-fn settle(order: &FlexOrder, meta: Metadata) -> Result<FlexSettlement, Box<dyn std::error::Error>> {
-    let isps = IspSpan::new(69, 8)?;
-    Ok(FlexSettlement {
-        meta,
-        result: AcceptedRejected::Accepted,
-        rejection_reason: None,
-        period_start: "2026-12-01".parse()?,
-        period_end: "2026-12-31".parse()?,
-        currency: Currency::EUR,
-        order_settlements: vec![FlexOrderSettlement {
-            order_reference: Some(order.order_reference.clone()),
+/// The reservation contract the order was placed under, settled for the same day.
+fn reservation(order: &FlexOrder) -> Result<ContractSettlement, Rejection> {
+    Ok(ContractSettlement {
+        contract_id: Some("C-7".into()),
+        periods: vec![ContractSettlementPeriod {
             period: order.header.period,
-            contract_id: None,
-            d_prognosis_message_id: None,
-            baseline_reference: None,
-            congestion_point: order.header.congestion_point.clone(),
-            price: order.price,
-            penalty: Amount::ZERO,
-            net_settlement: order.price,
-            isps: vec![SettlementIsp {
-                span: isps,
-                baseline_power: 400_000,
-                ordered_flex_power: -300_000,
-                actual_power: 100_000,
-                delivered_flex_power: -300_000,
-                power_deficiency: 0,
-            }],
-        }],
-        contract_settlements: vec![ContractSettlement {
-            contract_id: Some("C-7".into()),
-            periods: vec![ContractSettlementPeriod {
-                period: order.header.period,
-                isps: vec![ContractSettlementIsp {
-                    span: isps,
-                    reserved_power: 300_000,
-                    requested_power: Some(300_000),
-                    available_power: None,
-                    offered_power: Some(300_000),
-                    ordered_power: Some(300_000),
-                }],
+            isps: vec![ContractSettlementIsp {
+                span: IspSpan::new(69, 8)?,
+                reserved_power: -300_000,
+                requested_power: Some(-300_000),
+                available_power: None,
+                offered_power: Some(-300_000),
+                ordered_power: Some(-300_000),
             }],
         }],
     })

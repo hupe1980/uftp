@@ -84,3 +84,5 @@ On the receiving side, `check_against` compares a message with the one it refere
 - **`order.check_against(&offer)`**: the option, that the ISPs and powers are copied
   unchanged, the price, the currency, and the minimum activation factor.
 - **`revocation.check_against(&offer)`**: the parties, and that the offer has not expired.
+
+The flow ends with the month's settlement; see [Settling](@/docs/settling.md).

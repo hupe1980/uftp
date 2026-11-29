@@ -1,4 +1,4 @@
-//! Differential conformance with LF Energy's shapeshifter-core 3.2.2: an independent
+//! Differential conformance with LF Energy's shapeshifter-core 3.7.0: an independent
 //! implementation votes on what uftp writes and decides. The tests are ignored: they need
 //! the harness in `interop/`.
 //!
@@ -30,15 +30,10 @@ fn file_name(index: usize, m: &Message) -> String {
     format!("{:02}-{}.xml", index + 1, m.type_name())
 }
 
-/// Where Shapeshifter 3.2.2 and uftp disagree, and whose the fault is. Every type not
+/// Where Shapeshifter 3.7.0 and uftp disagree, and whose the fault is. Every type not
 /// listed must be accepted, and its re-signed copy must open in uftp unchanged.
 fn expected_disagreements() -> BTreeMap<&'static str, (&'static str, &'static str)> {
-    BTreeMap::from([(
-        "Metering",
-        // Theirs: the library ships UFTP-metering.xsd with EAN `[Ee][0-9]{16}`; the pinned
-        // specification has `{18}`, the length of a GSRN connection code.
-        ("[Ee][0-9]{16}", "SS-21"),
-    )])
+    BTreeMap::new()
 }
 
 /// What Shapeshifter's round trip does to a message it accepts, where that is its bug.
@@ -539,12 +534,6 @@ const RULE_EXCEPTIONS: &[(&str, &str, &str)] = &[
         "theirs SH-07",
     ),
     (
-        "MeteringResponse",
-        "Unknown reference Request message ID",
-        "theirs SS-21: its XSD refuses the Metering it answers",
-    ),
-    ("Metering", "[Ee][0-9]{16}", "theirs SS-21"),
-    (
         "FlexOffer",
         "Price in FlexOffer option is not valid for the given currency",
         "theirs SH-02: 125.5 EUR",
@@ -658,7 +647,7 @@ fn rules() {
     );
     assert_eq!(agreed + classified, rule_cases().len());
     // site/content/docs/interoperability.md states these numbers: update both together.
-    assert_eq!((agreed, classified, rule_cases().len()), (35, 16, 51));
+    assert_eq!((agreed, classified, rule_cases().len()), (37, 14, 51));
     assert_eq!(
         classified,
         RULE_EXCEPTIONS.len(),

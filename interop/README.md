@@ -1,7 +1,7 @@
 # Shapeshifter conformance harness
 
 A differential test of `uftp` against LF Energy's reference implementation,
-`org.lfenergy.shapeshifter:shapeshifter-core` 3.2.2. It is dev-only: not part of the crate,
+`org.lfenergy.shapeshifter:shapeshifter-core` 3.7.0. It is dev-only: not part of the crate,
 not published. CI runs it in the `interop` job.
 
 ```sh

@@ -15,7 +15,7 @@ UFTP is maintained by LF Energy as [Shapeshifter](https://lfenergy.org/projects/
 cargo add uftp                    # add `--features http` for the http 1.x mapping
 ```
 
-**Status:** 0.1, early. Before 1.0 a minor version may change the API; the
+**Status:** 0.2, early. Before 1.0 a minor version may change the API; the
 [changelog](CHANGELOG.md) says how.
 
 ## Highlights
@@ -25,6 +25,8 @@ cargo add uftp                    # add `--features http` for the http 1.x mappi
 - **A receiver that answers correctly.** A bad document gets an HTTP status. A valid message
   that breaks a rule gets 200 and a signed Rejected response, sent only to the verified
   sender.
+- **The whole trade, settlement included.** Flow helpers build each message from the one
+  before, and `check_against` checks it against what it answers; a settlement item by item.
 - **One receive call.** `Endpoint::receive` verifies before it parses, then checks the rules,
   the market, the clock, the outbox and replays, in that order.
 - **Checked against the reference.** In CI, LF Energy's Java library verifies and re-signs
@@ -34,7 +36,7 @@ cargo add uftp                    # add `--features http` for the http 1.x mappi
 - **Sans I/O.** No clock, randomness, files or network: you bring them. With the `http`
   feature it maps onto the `http` 1.x types (axum, hyper, reqwest, ureq) without a runtime.
 - **DST-correct ISPs**, refusals that are safe to log, fuzzed decoding and mutation-tested
-  rules.
+  rules. Rust 1.88 or later.
 
 ## Example
 
@@ -61,8 +63,8 @@ match endpoint.receive(document.as_bytes(), now, directory.lookup()) {
 
 Runnable examples:
 - `cargo run --example flex_request`: one request, signed, opened and answered.
-- `cargo run --example loopback`: a whole trade (request, offer, order, settlement) with a
-  replayed order.
+- `cargo run --example loopback`: a whole trade (request, offer, order, settlement checked by
+  the aggregator) with a replayed order.
 
 ## Development
 

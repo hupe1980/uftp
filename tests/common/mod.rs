@@ -83,7 +83,7 @@ pub fn flex_offer() -> FlexOffer {
         flex_request_message_id: Some(id(1)),
         contract_id: None,
         d_prognosis_message_id: None,
-        baseline_reference: Some("flex-baseline:xofy@1(x=4,y=5)".into()),
+        baseline_reference: Some("xofy@1(x=4,y=5)".into()),
         currency: Currency::EUR,
         options: vec![OfferOption {
             option_reference: "A".into(),
@@ -109,7 +109,7 @@ pub fn flex_order() -> FlexOrder {
         service_type: None,
         contract_id: None,
         d_prognosis_message_id: None,
-        baseline_reference: Some("flex-baseline:xofy@1(x=4,y=5)".into()),
+        baseline_reference: Some("xofy@1(x=4,y=5)".into()),
         price: "125.5".parse().unwrap(),
         currency: Currency::EUR,
         order_reference: "ORD-2026-0001".into(),
@@ -119,47 +119,40 @@ pub fn flex_order() -> FlexOrder {
 }
 
 pub fn flex_settlement() -> FlexSettlement {
-    FlexSettlement {
-        meta: meta(DSO, AGR, 7),
-        result: AcceptedRejected::Accepted,
-        rejection_reason: None,
-        period_start: "2026-12-01".parse().unwrap(),
-        period_end: "2026-12-31".parse().unwrap(),
-        currency: Currency::EUR,
-        order_settlements: vec![FlexOrderSettlement {
-            order_reference: Some("ORD-2026-0001".into()),
+    // Built with the constructors, so the Shapeshifter vote covers what they produce.
+    let item = flex_order()
+        .settlement(vec![SettlementIsp {
+            span: span(69, 8),
+            baseline_power: 600_000,
+            ordered_flex_power: -400_000,
+            actual_power: 250_000,
+            delivered_flex_power: -350_000,
+            power_deficiency: -50_000,
+        }])
+        .with_penalty("10".parse().unwrap())
+        .unwrap();
+    let mut s = FlexSettlement::new(
+        meta(DSO, AGR, 7),
+        date("2026-12-01"),
+        date("2026-12-31"),
+        Currency::EUR,
+        vec![item],
+    );
+    s.contract_settlements = vec![ContractSettlement {
+        contract_id: Some("C-7".into()),
+        periods: vec![ContractSettlementPeriod {
             period: "2026-12-01".parse().unwrap(),
-            contract_id: None,
-            d_prognosis_message_id: None,
-            baseline_reference: Some("flex-baseline:xofy@1(x=4,y=5)".into()),
-            congestion_point: "ean.871685900012636543".parse().unwrap(),
-            price: "125.5".parse().unwrap(),
-            penalty: "10".parse().unwrap(),
-            net_settlement: "115.5".parse().unwrap(),
-            isps: vec![SettlementIsp {
+            isps: vec![ContractSettlementIsp {
                 span: span(69, 8),
-                baseline_power: 600_000,
-                ordered_flex_power: -400_000,
-                actual_power: 250_000,
-                delivered_flex_power: -350_000,
-                power_deficiency: 50_000,
+                reserved_power: 500_000,
+                requested_power: Some(400_000),
+                available_power: None,
+                offered_power: Some(400_000),
+                ordered_power: Some(400_000),
             }],
         }],
-        contract_settlements: vec![ContractSettlement {
-            contract_id: Some("C-7".into()),
-            periods: vec![ContractSettlementPeriod {
-                period: "2026-12-01".parse().unwrap(),
-                isps: vec![ContractSettlementIsp {
-                    span: span(69, 8),
-                    reserved_power: 500_000,
-                    requested_power: Some(400_000),
-                    available_power: None,
-                    offered_power: Some(400_000),
-                    ordered_power: Some(400_000),
-                }],
-            }],
-        }],
-    }
+    }];
+    s
 }
 
 pub fn d_prognosis() -> DPrognosis {

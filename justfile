@@ -33,7 +33,7 @@ doc:
 ci: lint test examples doc
     cargo fmt --all --check
     cargo deny --all-features check
-    cargo +1.96 check --all-features --locked
+    cargo +1.88 check --all-features --locked
 
 # Fuzz both targets for SECONDS each (needs nightly and cargo-fuzz).
 fuzz SECONDS="60":

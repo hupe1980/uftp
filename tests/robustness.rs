@@ -214,11 +214,26 @@ fn a_foreign_root_name_is_cut() {
     assert!(text.len() < 300, "{} bytes: {text}", text.len());
 }
 
+/// Text made of the characters whose escapes are longest, which `any::<String>()` almost
+/// never generates in a run.
+fn escape_heavy() -> impl Strategy<Value = String> {
+    proptest::collection::vec(
+        prop::sample::select(vec![
+            '\u{202e}', '\u{2066}', '\u{85}', '\u{1}', '`', '🔌', 'a',
+        ]),
+        0..300,
+    )
+    .prop_map(|v| v.into_iter().collect())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 2000, ..ProptestConfig::default() })]
 
     #[test]
-    fn no_refusal_has_a_line_break_or_exceeds_512_bytes(value in any::<String>(), ct in any::<String>()) {
+    fn no_refusal_has_a_line_break_or_exceeds_512_bytes(
+        value in prop_oneof![any::<String>(), escape_heavy()],
+        ct in prop_oneof![any::<String>(), escape_heavy()],
+    ) {
         // readable-refusals/SR-001, SR-002
         if let Err(e) = open(with_message_id(&value).as_bytes(), &OpenOptions::default(), lookup) {
             let text = e.to_string();
@@ -405,4 +420,54 @@ fn a_body_shorter_than_a_signature_is_refused_and_a_bare_signature_verifies() {
     let sig = k.sign(b"").to_bytes();
     let e = open(wrap(&sig).as_bytes(), &OpenOptions::default(), lookup).unwrap_err();
     assert_ne!(e.kind(), RejectKind::Signature, "{e}");
+}
+
+#[test]
+fn a_run_of_bidi_controls_keeps_the_refusal_under_512_bytes() {
+    // settle-phase/SR-003: each U+202E escapes to eight bytes.
+    for c in ['\u{202e}', '\u{2066}', '\u{85}', '`'] {
+        let value = c.to_string().repeat(200);
+        let e = open(
+            with_message_id(&value).as_bytes(),
+            &OpenOptions::default(),
+            lookup,
+        )
+        .unwrap_err();
+        let text = e.to_string();
+        assert!(text.len() <= 512, "{c:?}: {} bytes", text.len());
+    }
+}
+
+#[test]
+fn a_power_outside_i64_is_refused_at_its_path_never_clamped() {
+    // settle-phase US3: xs:integer is unbounded; uftp reads powers into i64.
+    let xml = Message::from(flex_settlement()).encode().unwrap();
+    for (value, fits) in [
+        ("9223372036854775807", true),
+        ("9223372036854775808", false),
+        ("-9223372036854775809", false),
+    ] {
+        let tampered = xml.replace(
+            "DeliveredFlexPower=\"-350000\"",
+            &format!("DeliveredFlexPower=\"{value}\""),
+        );
+        assert_ne!(tampered, xml);
+        let doc = seal_raw(&tampered, DSO, "DSO");
+        let r = open(doc.as_bytes(), &OpenOptions::default(), lookup);
+        if fits {
+            let m: FlexSettlement = r.unwrap().into_message().try_into().unwrap();
+            assert_eq!(
+                m.order_settlements[0].isps[0].delivered_flex_power,
+                i64::MAX
+            );
+        } else {
+            let e = r.unwrap_err();
+            assert_eq!(
+                e.location(),
+                Some("FlexSettlement/FlexOrderSettlement[1]/ISP[1]/@DeliveredFlexPower"),
+                "{e}"
+            );
+            assert!(e.to_string().contains("is out of range"), "{e}");
+        }
+    }
 }

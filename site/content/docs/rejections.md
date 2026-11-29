@@ -48,7 +48,8 @@ The sender controls much of the text inside a refusal, so received values and na
 with care:
 - line breaks, other control characters, bidirectional overrides and backticks are
   escaped;
-- each value is cut after 64 characters;
+- each value is cut after 64 characters, or 128 bytes once escaped (an escaped
+  bidirectional control takes eight);
 - no refusal is longer than 512 bytes.
 
 A refusal can therefore be logged as one line and sent back as an HTTP body. A sender cannot

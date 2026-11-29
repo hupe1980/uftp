@@ -99,3 +99,6 @@ signatures: Ed25519 is deterministic, so the same signed bytes always carry the 
 signature. Its memory is bounded per sender. A sender that fills its quota gets 429 with the
 seconds until its oldest entry leaves the window, and never pushes out another sender's
 entries.
+
+A FlexSettlement is answered after checking it against your orders; see
+[Settling](@/docs/settling.md).

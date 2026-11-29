@@ -9,12 +9,13 @@ use jiff::civil::Date;
 
 use crate::error::Rejection;
 use crate::isp::IspSpan;
+use crate::msg::PowerIsp;
 use crate::msg::{
     FlexHeader, FlexOffer, FlexOfferRevocation, FlexOrder, FlexRequest, Message, Metadata,
     OfferOption,
 };
 use crate::reason::RejectionReason as R;
-use crate::types::{ActivationFactor, Currency, IspDuration, MessageUuid, TimeZoneName};
+use crate::types::{ActivationFactor, Amount, Currency, IspDuration, MessageUuid, TimeZoneName};
 
 impl FlexRequest {
     /// A solicited FlexOffer answering this request: same period, congestion point, ISP
@@ -39,6 +40,21 @@ impl FlexRequest {
             baseline_reference: None,
             currency,
             options,
+        }
+    }
+}
+
+impl OfferOption {
+    /// An option with MinActivationFactor 1.00, the XSD default: the DSO orders all of it
+    /// or nothing. Set [`min_activation_factor`](Self::min_activation_factor) to allow
+    /// partial activation.
+    #[must_use]
+    pub fn new(option_reference: impl Into<String>, price: Amount, isps: Vec<PowerIsp>) -> Self {
+        Self {
+            option_reference: option_reference.into(),
+            price,
+            min_activation_factor: ActivationFactor::FULL,
+            isps,
         }
     }
 }
