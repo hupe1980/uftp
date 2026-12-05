@@ -46,7 +46,7 @@ fn sign_raw(key: &SigningKey, msg: &[u8]) -> Vec<u8> {
 
 #[test]
 fn sr001_wrong_key_is_401_and_body_never_parsed() {
-    // wire-core/SR-001
+    // wire-core/SR-001, decode-unverified/SR-001
     // The body is not XML at all: if the decoder ran first, this would be a 400.
     let doc = forge("this is not XML <<<", DSO, "DSO", &agr_key());
     let e = open_doc(&doc).unwrap_err();
@@ -184,15 +184,9 @@ fn sr004_caller_lowered_limit_applies() {
     // The decoded body is always smaller than its Base64 in the wrapper, so the wrapper's
     // byte limit bounds the body as well; the body is still checked against it.
     let doc = sealed_request().to_xml();
-    let tight = OpenOptions {
-        limits: Limits::default().with_max_bytes(doc.len()),
-        ..OpenOptions::default()
-    };
+    let tight = OpenOptions::default().with_limits(Limits::default().with_max_bytes(doc.len()));
     assert!(open(doc.as_bytes(), &tight, lookup).is_ok());
-    let tighter = OpenOptions {
-        limits: Limits::default().with_max_bytes(200),
-        ..OpenOptions::default()
-    };
+    let tighter = OpenOptions::default().with_limits(Limits::default().with_max_bytes(200));
     assert_eq!(
         open(doc.as_bytes(), &tighter, lookup).unwrap_err().kind(),
         RejectKind::Limits
@@ -315,4 +309,30 @@ fn sr008_sealed_bytes_returned_and_reverifiable() {
         open_doc(&again.to_xml()).unwrap().message(),
         opened.message()
     );
+}
+
+// --- decode-unverified/SR-001: the receive path never reads unverified -------------------
+
+#[test]
+fn the_receive_path_never_calls_the_unverified_reader() {
+    // decode-unverified/SR-001
+    // `open`, `Endpoint` and `http` are the receive path; the wrong-key test above shows
+    // that `open` refuses before parsing.
+    for (file, source) in [
+        ("envelope.rs", include_str!("../src/envelope.rs")),
+        ("endpoint.rs", include_str!("../src/endpoint.rs")),
+        ("http.rs", include_str!("../src/http.rs")),
+        ("transport.rs", include_str!("../src/transport.rs")),
+        ("outbox.rs", include_str!("../src/outbox.rs")),
+        ("replay.rs", include_str!("../src/replay.rs")),
+    ] {
+        let code: String = source
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect();
+        assert!(
+            !code.contains("decode_unverified"),
+            "src/{file} calls the unverified reader"
+        );
+    }
 }

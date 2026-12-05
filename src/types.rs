@@ -541,7 +541,7 @@ macro_rules! xsd_enum {
             fn from_str(s: &str) -> Result<Self, Rejection> {
                 match s {
                     $($text => Ok(Self::$variant),)+
-                    _ => Err(Rejection::schema($rule, format!(concat!("{} is not one of: ", $($text, " "),+), crate::error::quote(s)))),
+                    _ => Err(Rejection::schema($rule, format!("{} is not one of: {}.", crate::error::quote(s), [$($text),+].join(", ")))),
                 }
             }
         }

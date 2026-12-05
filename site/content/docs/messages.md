@@ -1,6 +1,6 @@
 +++
 title = "Messages"
-description = "All 26 UFTP 3.1 message types in uftp: who sends them, constructors with the specification's defaults, replies, typed access and the offer and order builders."
+description = "All 26 UFTP 3.1 message types in uftp: senders, constructors, replies, typed access, XML both ways, and the offer and order builders."
 weight = 30
 +++
 
@@ -67,6 +67,19 @@ let request: FlexRequest = opened.into_message().try_into()?;
 ```
 
 If the message has another type, the error hands it back with both type names.
+
+## As XML
+
+`encode` writes a message as its UTF-8 inner XML, after the rules; `seal` signs that. To
+read XML you already trust (an archive, a fixture), without keys:
+
+```rust
+let xml = Message::from(order).encode()?;
+let again = Message::decode_unverified(&xml, DecodeOptions::default())?;
+```
+
+It checks the same limits, schema and rules as `open`, and no signature. See
+[Receiving](@/docs/receiving.md#reading-a-message-you-already-hold).
 
 ## From request to offer to order
 

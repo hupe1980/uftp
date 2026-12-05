@@ -1,8 +1,8 @@
 //! The `SignedMessage` wrapper, and the two ways across the trust boundary: [`seal`] and
 //! [`open`].
 //!
-//! [`open`] is the only public path from received bytes to a [`Message`]. It
-//! works in this order, and each step runs only if the one before it succeeded:
+//! [`open`] is the path from received bytes to a [`Message`]; bytes you already trust
+//! have [`Message::decode_unverified`]. `open` works in this order, and each step runs only if the one before it succeeded:
 //! 1. parse the wrapper (400)
 //! 2. look up the sender's keys (419)
 //! 3. verify the body strictly under any of them (401)
@@ -122,9 +122,8 @@ fn check_role(message: &Message, role: Role) -> Result<(), Rejection> {
 /// How [`open`] reads: limits, XSD relaxations and the domains this endpoint serves.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OpenOptions {
-    /// Bounds on the wrapper and on the decoded body.
-    pub limits: Limits,
-    /// Relaxations of recorded XSD defects; all off by default.
+    /// Limits on the request, the wrapper and its body, and relaxations of recorded XSD
+    /// defects (all off by default).
     pub decode: DecodeOptions,
     /// The RecipientDomains this endpoint serves. A message for another domain is rejected
     /// with `Unknown Recipient`. Empty means any domain; set it in production.
@@ -148,14 +147,14 @@ impl OpenOptions {
         self
     }
 
-    /// Replaces the limits.
+    /// Replaces the limits ([`DecodeOptions::limits`]).
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Self {
-        self.limits = limits;
+        self.decode.limits = limits;
         self
     }
 
-    /// Replaces the decode options.
+    /// Replaces the decode options, their limits included.
     #[must_use]
     pub fn with_decode(mut self, decode: DecodeOptions) -> Self {
         self.decode = decode;
@@ -288,7 +287,7 @@ where
     F: FnOnce(&InternetDomain, Role) -> Result<K, KeyLookupError>,
     K: IntoKeys,
 {
-    let wrapper = SignedMessage::from_xml(document, &options.limits)?;
+    let wrapper = SignedMessage::from_xml(document, &options.decode.limits)?;
     let keys = lookup(&wrapper.sender_domain, wrapper.sender_role)
         .map_err(|e| key_lookup_failed(&wrapper, &e.to_string()))?
         .into_keys();
@@ -298,7 +297,7 @@ where
     let plaintext = verify_any(&keys, &wrapper.body)?;
     let mut signature = [0; 64];
     signature.copy_from_slice(&wrapper.body[..64]); // verify_any refused anything shorter
-    let message = decode_payload(plaintext, &options.limits, options.decode)?;
+    let message = decode_payload(plaintext, options.decode)?;
 
     let inner_recipient = &message.meta().recipient_domain;
     let responder = if options.serves(inner_recipient) {

@@ -1,6 +1,6 @@
 +++
 title = "Receiving"
-description = "How a uftp receiver verifies, decodes and checks a UFTP message: the two ways to say no, the Endpoint pipeline, HTTP handlers, the outbox and replay protection."
+description = "How a uftp receiver verifies and checks a UFTP message: two ways to say no, the Endpoint pipeline, HTTP, outbox, replays, and reading trusted XML."
 weight = 40
 +++
 
@@ -102,3 +102,17 @@ entries.
 
 A FlexSettlement is answered after checking it against your orders; see
 [Settling](@/docs/settling.md).
+
+## Reading a message you already hold
+
+An archived FlexOrder, a settlement another system verified, a test fixture: plain XML, no
+envelope. Read it with the same limits, schema and rules:
+
+```rust
+let message = Message::decode_unverified(xml, DecodeOptions::default())?;
+let order: FlexOrder = message.try_into()?;
+```
+
+Nothing is verified: no signature, sender, role or recipient. Bytes from a peer go through
+`open` or the `Endpoint`, never through this. Without the `cs1` feature it is the only way
+in, and needs no keys.

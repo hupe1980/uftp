@@ -132,17 +132,24 @@ fn write_fuzz_seeds() {
         return;
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/corpus");
-    let (signed, whole) = (root.join("open_signed"), root.join("open_document"));
-    std::fs::create_dir_all(&signed).unwrap();
-    std::fs::create_dir_all(&whole).unwrap();
+    let (signed, whole, plain) = (
+        root.join("open_signed"),
+        root.join("open_document"),
+        root.join("decode"),
+    );
+    for dir in [&signed, &whole, &plain] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
     for (message, role) in all_messages() {
         let pick = match role {
             Role::Dso => 0u8,
             Role::Agr => 1,
             Role::Cro => 2,
         };
+        let xml = message.encode().unwrap();
+        std::fs::write(plain.join(message.type_name()), &xml).unwrap();
         let mut seed = vec![pick];
-        seed.extend_from_slice(message.encode().unwrap().as_bytes());
+        seed.extend_from_slice(xml.as_bytes());
         std::fs::write(signed.join(message.type_name()), seed).unwrap();
         let document = seal(&message, role, &key_for(role)).unwrap().to_xml();
         std::fs::write(whole.join(message.type_name()), document).unwrap();
@@ -249,8 +256,7 @@ proptest! {
     }
 }
 
-// The README says unknown attributes and elements are refused: this checks it. Found
-// unchecked by mutation testing .
+// Unknown attributes and elements are refused.
 #[test]
 fn every_type_refuses_an_undeclared_attribute_and_element() {
     for (m, role) in all_messages() {

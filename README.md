@@ -14,10 +14,10 @@ UFTP is maintained by LF Energy as [Shapeshifter](https://lfenergy.org/projects/
 ```sh
 cargo add uftp                          # messages, CS1 signing, the receive pipeline
 cargo add uftp --features http          # + the http 1.x mapping
-cargo add uftp --no-default-features    # messages, rules and XML only: no keys, no signing
+cargo add uftp --no-default-features    # messages, rules and XML both ways: no keys, no signing
 ```
 
-**Status:** 0.3, early. Before 1.0 a minor version may change the API; the
+**Status:** 0.4, experimental. Before 1.0 a minor version may change the API; the
 [changelog](CHANGELOG.md) says how.
 
 ## Highlights
@@ -32,14 +32,16 @@ cargo add uftp --no-default-features    # messages, rules and XML only: no keys,
   settlement item by item, partial activation included.
 - **One receive call.** `Endpoint::receive` verifies before it parses, then checks the rules,
   the market, the clock, the outbox and replays, in that order.
+- **Read what you already hold.** `Message::decode_unverified` reads plain XML from an
+  archive, a verified upstream or a fixture with the same limits, schema and rules, and no
+  keys. Bytes from a peer go through `open`.
 - **Checked against the reference.** In CI, LF Energy's Java library verifies and re-signs
   every type uftp writes, and its validators judge 51 rule cases next to uftp. The
   differences are its own bugs, each listed in the
   [documentation](https://hupe1980.github.io/uftp/docs/interoperability/).
 - **Sans I/O.** No clock, randomness, files or network: you bring them. With the `http`
   feature it maps onto the `http` 1.x types (axum, hyper, reqwest, ureq) without a runtime.
-- **DST-correct ISPs**, refusals that are safe to log, fuzzed decoding and mutation-tested
-  rules. Rust 1.88 or later.
+- **DST-correct ISPs**, refusals that are safe to log, and fuzzed decoding. Rust 1.88 or later.
 
 ## Example
 
@@ -68,6 +70,7 @@ Runnable examples:
 - `cargo run --example flex_request`: one request, signed, opened and answered.
 - `cargo run --example loopback`: a whole trade (request, offer, order, settlement checked by
   the aggregator) with a replayed order.
+- `cargo run --example keygen -- dso.example DSO`: a new key pair and its DNS TXT record.
 
 ## Development
 
@@ -75,8 +78,8 @@ The [justfile](justfile) mirrors CI:
 
 ```sh
 just ci        # fmt, clippy, tests with xmllint (with and without signing), examples, docs, deny, MSRV
-just fuzz      # both fuzz targets, 60 s each (nightly, cargo-fuzz)
-just mutants   # mutation testing
+just fuzz      # the three fuzz targets, 60 s each (nightly, cargo-fuzz)
+just mutants   # mutation testing, only for a stable version change
 just interop   # the Shapeshifter differential (Docker)
 just site      # the documentation site, with live reload (zola)
 ```

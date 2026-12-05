@@ -4,6 +4,33 @@ All notable changes to this crate. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/), and before 1.0 a minor version may break the API.
 
+## [0.4.0] - 2026-12-05
+
+### Breaking
+
+- `OpenOptions.limits` moved to `DecodeOptions.limits`: one value configures decoding
+  wherever it happens. `OpenOptions::with_limits` still sets them;
+  `OpenOptions::with_decode` replaces them along with the relaxations.
+
+### Added
+
+- `Message::decode_unverified`: reads a message from plain XML you already trust (an
+  archive, a verified upstream, a fixture) with the same limits, schema and rules as
+  `open`, without keys and without the `cs1` feature. It checks no signature, sender, role
+  or recipient; the receive path never calls it. A `SignedMessage` passed to it is refused
+  with a pointer to `open`.
+- `DecodeOptions::with_limits`.
+- `examples/keygen.rs`: a new CS1 key pair and the `_<role>._usef` TXT record to publish.
+- Fuzz target `decode`, run in CI.
+
+### Fixed
+
+- The refusal of an unknown enumeration value listed the values with a trailing space and
+  no separators (`one of: AGR CRO DSO `); it now reads `one of: AGR, CRO, DSO.`
+- The site's structured data named Rust 1.96 as the minimum; it is 1.88.
+- The Shapeshifter differential leaves out `NotExpiredValidator`, which reads the system
+  clock (SH-05): its verdicts flipped once the fixtures' expiry passed. 38 validators run.
+
 ## [0.3.0] - 2026-11-29
 
 ### Breaking
@@ -27,6 +54,7 @@ All notable changes to this crate. The format follows
   followed §2.4.4. It now accepts a price within 0.0001 of the order's Price ×
   ActivationFactor.
 
+[0.4.0]: https://github.com/hupe1980/uftp/releases/tag/v0.4.0
 [0.3.0]: https://github.com/hupe1980/uftp/releases/tag/v0.3.0
 
 ## [0.2.0] - 2026-11-29

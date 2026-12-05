@@ -22,10 +22,23 @@
   "codeRepository": {{ config.extra.repository | json_encode | safe }},
   "downloadUrl": {{ config.extra.crate | json_encode | safe }},
   "programmingLanguage": "Rust",
-  "runtimePlatform": "Rust 1.96+",
+  "runtimePlatform": "Rust 1.88+",
   "license": "Apache-2.0 OR MIT",
   "isAccessibleForFree": true,
   "keywords": "UFTP, USEF Flex Trading Protocol, Shapeshifter, LF Energy, flexibility market, DSO, aggregator, congestion management, FlexRequest, FlexOffer, FlexOrder, Rust, Ed25519, libsodium"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type": "Question", "name": "What is uftp?", "acceptedAnswer": {"@type": "Answer", "text": "A Rust library for UFTP 3.1, the USEF Flex Trading Protocol that LF Energy maintains as Shapeshifter. It covers all 26 messages, their XML, CS1 (Ed25519) signatures and the rules a receiver applies. It is not the UDP multicast file-transfer tool of the same name."}},
+    {"@type": "Question", "name": "Is uftp compatible with Shapeshifter's reference library?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. In CI, LF Energy's Java library verifies and re-signs every message type uftp writes, and its validators judge 51 rule cases next to uftp. The remaining differences are documented bugs of the reference library."}},
+    {"@type": "Question", "name": "How do I read a UFTP message I already have as XML?", "acceptedAnswer": {"@type": "Answer", "text": "Call Message::decode_unverified with the XML and DecodeOptions::default(). It applies the same limits, schema and rules as a received message, needs no keys and works without the cs1 feature. It checks no signature, so use it for archives, verified payloads and fixtures, never for bytes from a peer."}},
+    {"@type": "Question", "name": "How do I create CS1 keys and the DNS record?", "acceptedAnswer": {"@type": "Answer", "text": "Run cargo run --example keygen -- <domain> <DSO|AGR|CRO>. It prints the signing and encryption secrets in libsodium's Base64 form and the _role._usef TXT record to publish."}},
+    {"@type": "Question", "name": "Does uftp need an async runtime or a web framework?", "acceptedAnswer": {"@type": "Answer", "text": "No. It does no I/O: you bring the clock, ids, keys and the network. The http feature maps requests and responses onto the http 1.x types used by axum, hyper, reqwest and ureq."}}
+  ]
 }
 </script>
 {% endblock structured_data %}
@@ -83,7 +96,7 @@
     </article>
     <article class="card">
       <h3>Checked against the reference</h3>
-      <p>In CI, LF Energy's Java library verifies and re-signs every type uftp writes, and its 39 validators judge 51 rule cases next to uftp.</p>
+      <p>In CI, LF Energy's Java library verifies and re-signs every type uftp writes, and its 38 validators judge 51 rule cases next to uftp.</p>
       <a href="{{ get_url(path='@/docs/interoperability.md') | safe }}">Interoperability →</a>
     </article>
     <article class="card">
@@ -118,9 +131,26 @@ match endpoint.receive(document.as_bytes(), now, directory.lookup()) {
     The library does no I/O: ids, clocks and keys come from you, and the network is yours.
     With the <code>http</code> feature it maps onto the <code>http</code> crate's types, so a
     handler in axum, hyper or any framework on <code>http</code> 1.x is a few lines. Without
-    default features it is the messages and their rules alone, with no signing stack.
+    default features it is the messages, their rules and their XML both ways, with no signing
+    stack.
   </p>
   <p><a class="more" href="{{ get_url(path='@/docs/getting-started.md') | safe }}">Walk through it →</a></p>
+</section>
+
+<section class="wrap prose faq">
+  <h2>Questions</h2>
+  <dl>
+    <dt>What is uftp?</dt>
+    <dd>A Rust library for UFTP 3.1, the USEF Flex Trading Protocol that LF Energy maintains as Shapeshifter. It covers all 26 messages, their XML, CS1 (Ed25519) signatures and the rules a receiver applies. It is not the UDP multicast file-transfer tool of the same name.</dd>
+    <dt>Is uftp compatible with Shapeshifter&#x27;s reference library?</dt>
+    <dd>Yes. In CI, LF Energy&#x27;s Java library verifies and re-signs every message type uftp writes, and its validators judge 51 rule cases next to uftp. The remaining differences are documented bugs of the reference library.</dd>
+    <dt>How do I read a UFTP message I already have as XML?</dt>
+    <dd>Call Message::decode_unverified with the XML and DecodeOptions::default(). It applies the same limits, schema and rules as a received message, needs no keys and works without the cs1 feature. It checks no signature, so use it for archives, verified payloads and fixtures, never for bytes from a peer.</dd>
+    <dt>How do I create CS1 keys and the DNS record?</dt>
+    <dd>Run cargo run --example keygen -- &lt;domain&gt; &lt;DSO|AGR|CRO&gt;. It prints the signing and encryption secrets in libsodium&#x27;s Base64 form and the _role._usef TXT record to publish.</dd>
+    <dt>Does uftp need an async runtime or a web framework?</dt>
+    <dd>No. It does no I/O: you bring the clock, ids, keys and the network. The http feature maps requests and responses onto the http 1.x types used by axum, hyper, reqwest and ureq.</dd>
+  </dl>
 </section>
 
 <section class="wrap prose closing">

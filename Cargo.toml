@@ -1,6 +1,6 @@
 [package]
 name = "uftp"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
@@ -40,13 +40,19 @@ required-features = ["cs1"]
 name = "loopback"
 required-features = ["cs1"]
 
+[[example]]
+name = "keygen"
+required-features = ["cs1"]
+
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dev-dependencies]
 base64 = "0.23"
+curve25519-dalek = { version = "5", default-features = false }
 ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
+getrandom = { version = "0.3", features = ["std"] }
 http = "1"
 insta = "1"
 proptest = "1.12"

@@ -218,6 +218,7 @@ impl Rejection {
     }
 
     /// Records `delay`, rounded up to whole seconds, at least 1.
+    #[cfg_attr(not(feature = "cs1"), allow(dead_code))] // used by the cs1 receive path
     pub(crate) fn with_retry_after(mut self, delay: SignedDuration) -> Self {
         let ms = u64::try_from(delay.as_millis()).unwrap_or(0);
         let seconds = u32::try_from(ms.div_ceil(1000)).unwrap_or(u32::MAX).max(1);

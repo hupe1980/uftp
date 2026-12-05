@@ -108,7 +108,8 @@ public final class Interop {
   /** They read the system clock and cannot judge fixed-date fixtures (SH-05). */
   private static final Map<String, String> EXCLUDED = Map.of(
       "PeriodFutureOrTodayValidator", "reads ZonedDateTime.now(); no clock can be injected",
-      "ExpirationInTheFutureValidator", "reads OffsetDateTime.now(); no clock can be injected");
+      "ExpirationInTheFutureValidator", "reads OffsetDateTime.now(); no clock can be injected",
+      "NotExpiredValidator", "reads OffsetDateTime.now(); no clock can be injected");
 
   private static void rules(Path work, UftpSerializer serializer, UftpCryptoService crypto, Properties keys)
       throws Exception {

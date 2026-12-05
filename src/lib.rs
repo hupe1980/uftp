@@ -68,6 +68,12 @@
 //! Each step is public on its own. With the `http` feature, `Endpoint::receive_request`
 //! checks the headers before the body, and `uftp::http::response` writes the answer.
 //!
+//! ## Reading XML you already hold
+//!
+//! [`Message::decode_unverified`] reads a message from plain XML you trust (an archive, a
+//! payload another system verified, a fixture) with the same limits, schema and rules, and
+//! no signature. Bytes from a peer go through [`open`].
+//!
 //! ## Two ways to say no
 //!
 //! UFTP 3.1 (Appendix 4 §4) answers a refusal in one of two ways, and a [`Rejection`] knows
@@ -117,25 +123,24 @@
 //! ## Features
 //!
 //! `cs1` (default) adds keys, [`seal`] and [`open`], the [`Directory`], [`Endpoint`],
-//! [`Outbox`] and [`ReplayGuard`]. Without it the crate is the messages, their rules and XML,
-//! the ISP grid and the flow and settle helpers. `http` adds `uftp::http` and turns on `cs1`.
+//! [`Outbox`] and [`ReplayGuard`]. Without it the crate is the messages, their rules, their
+//! XML both ways, the ISP grid and the flow and settle helpers. `http` adds `uftp::http` and turns on `cs1`.
 //!
 //! ## Keys
 //!
 //! [`Directory`] holds participants for configured deployments, with two keys during a
 //! rollover. [`dns`] builds the record names of Appendix 4 and parses their keys. Query them
-//! with a DNSSEC-validating resolver of your choice.
+//! with a DNSSEC-validating resolver of your choice. `cargo run --example keygen -- <domain>
+//! <role>` makes a key pair and prints its TXT record.
 
 #![forbid(unsafe_code)]
-// Without `cs1` there is no way from bytes to a message: these must not compile.
+// Without `cs1` there is no signing and no `open`: these must not compile.
 #![cfg_attr(not(feature = "cs1"), doc = "```compile_fail\nuse uftp::open;\n```")]
 #![cfg_attr(not(feature = "cs1"), doc = "```compile_fail\nuse uftp::Opened;\n```")]
 #![cfg_attr(
     not(feature = "cs1"),
     doc = "```compile_fail\nuse uftp::SignedMessage;\n```"
 )]
-// Without `cs1` nothing reads XML: the only way in is `open`, which verifies first.
-#![cfg_attr(not(feature = "cs1"), allow(dead_code))]
 // docs.rs labels feature-gated items (`http`) on its nightly toolchain.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 

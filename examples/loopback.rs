@@ -54,7 +54,7 @@ impl Party {
     /// answers with an HTTP status and, for a valid message, the opened message.
     fn receive(&mut self, body: &str, now: Timestamp, dir: &Directory) -> (u16, Option<Opened>) {
         let len = u64::try_from(body.len()).ok();
-        let limits = self.endpoint.options().limits;
+        let limits = self.endpoint.options().decode.limits;
         let result = transport::check_request(Some(transport::CONTENT_TYPE), len, &limits)
             .and_then(|()| self.endpoint.receive(body.as_bytes(), now, dir.lookup()));
         match result {

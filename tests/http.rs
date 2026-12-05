@@ -304,3 +304,18 @@ fn an_endpoint_receives_a_request_in_one_call() {
         "Already Submitted is a rule: 200"
     );
 }
+
+#[test]
+fn lowered_limits_bound_the_request_and_the_endpoint() {
+    // decode-unverified/SR-004
+    let request = sealed_request();
+    let small = options().with_limits(Limits::default().with_max_bytes(request.body().len() - 1));
+    let e = uftp::http::open_request(&request, &small, lookup).unwrap_err();
+    assert_eq!(e.kind(), RejectKind::Limits, "{e}");
+    let mut endpoint = Endpoint::new(small, uftp::jiff::SignedDuration::from_mins(5));
+    let e = endpoint
+        .receive_request(&request, now(), lookup)
+        .unwrap_err();
+    assert_eq!(e.kind(), RejectKind::Limits, "{e}");
+    uftp::http::open_request(&request, &options(), lookup).unwrap();
+}

@@ -20,17 +20,27 @@ pub use cro_dso::*;
 pub use meta::{FlexHeader, Metadata, Reply, ResponseHeader};
 pub use metering::*;
 
-/// Relaxations of the 3.1.0 XSD where it contradicts the specification's text. All are off
-/// by default.
+/// How a document is read: the limits, and relaxations of the 3.1.0 XSD where it
+/// contradicts the specification's text (all off by default). [`Message::decode_unverified`]
+/// takes it directly; [`open`](crate::open) through `OpenOptions::decode`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DecodeOptions {
+    /// Bounds on every document read: the wrapper, its body, or plain XML.
+    pub limits: Limits,
     /// Accept a FlexSettlement without any ContractSettlement. The XSD requires one; a DSO
     /// without bilateral contracts cannot send a valid settlement (spec note SS-02).
     pub allow_empty_contract_settlement: bool,
 }
 
 impl DecodeOptions {
+    /// The options with these limits.
+    #[must_use]
+    pub fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self
+    }
+
     /// The options with [`DecodeOptions::allow_empty_contract_settlement`] set.
     #[must_use]
     pub fn allow_empty_contract_settlement(mut self) -> Self {
@@ -46,6 +56,7 @@ pub(crate) trait Wire: Sized {
     const NAME: &'static str;
     const RESPONSE: bool = false;
     fn meta(&self) -> &Metadata;
+    #[cfg_attr(not(feature = "cs1"), allow(dead_code))] // used by the cs1 receive path
     fn meta_mut(&mut self) -> &mut Metadata;
     fn read(el: &Element, opts: DecodeOptions) -> Result<Self, Rejection>;
     fn validate(&self) -> Result<(), Rejection> {
@@ -146,6 +157,7 @@ macro_rules! messages {
                 match self { $(Self::$variant(m) => m.meta()),+ }
             }
 
+            #[cfg_attr(not(feature = "cs1"), allow(dead_code))] // used by the cs1 receive path
             pub(crate) fn meta_mut(&mut self) -> &mut Metadata {
                 match self { $(Self::$variant(m) => m.meta_mut()),+ }
             }
@@ -212,9 +224,44 @@ macro_rules! messages {
                 w.finish()
             }
 
+            /// Reads a message from XML you already trust: an archive, a payload another
+            /// system verified, a fixture, a value from another language. It applies the
+            /// same limits, schema and rules ([`Message::validate`]) as [`open`](crate::open)
+            /// applies to a payload.
+            ///
+            /// **Nothing is verified.** No signature, sender, role or recipient is checked.
+            /// Bytes from a peer go through [`open`](crate::open), never through this.
+            ///
+            /// ```
+            /// # use uftp::*;
+            /// # fn read(xml: &str) -> Result<(), Rejection> {
+            /// let message = Message::decode_unverified(xml, DecodeOptions::default())?;
+            /// let order: FlexOrder = message.try_into().expect("a FlexOrder");
+            /// # Ok(()) }
+            /// ```
+            ///
+            /// # Errors
+            /// - [`RejectKind::Limits`](crate::RejectKind::Limits): over a limit of `options`.
+            /// - [`RejectKind::Schema`](crate::RejectKind::Schema): not well-formed, not UFTP
+            ///   3.1 by the XSD, or a `SignedMessage` (open those with [`open`](crate::open)).
+            /// - [`RejectKind::Rule`](crate::RejectKind::Rule): a rule of the specification is
+            ///   broken. There is no message to answer, so it has no response.
+            pub fn decode_unverified(
+                xml: impl AsRef<[u8]>,
+                options: DecodeOptions,
+            ) -> Result<Self, Rejection> {
+                let message = decode_payload(xml.as_ref(), options)?;
+                message.validate()?;
+                Ok(message)
+            }
+
             fn read(el: &Element, opts: DecodeOptions) -> Result<Self, Rejection> {
                 match el.name.as_str() {
                     $(<$variant as Wire>::NAME => <$variant as Wire>::read(el, opts).map(Self::$variant),)+
+                    "SignedMessage" => Err(Rejection::schema(
+                        "[UFTP §4.2] message type by root element",
+                        "A SignedMessage is an envelope: open it with uftp::open and the sender's keys.",
+                    )),
                     other => Err(Rejection::schema("[UFTP §4.2] message type by root element", format!("<{other}> is not a UFTP 3.1 message.", other = crate::error::name(other)))),
                 }
             }
@@ -251,15 +298,11 @@ messages! {
     FlexSettlementResponse => AGR,
 }
 
-/// Decodes an inner message by the schema only. Crate-private: the only public path from
-/// received bytes to a [`Message`] is [`crate::open`], which verifies the signature first
-/// and runs [`Message::validate`] after the sender binding.
-pub(crate) fn decode_payload(
-    bytes: &[u8],
-    limits: &Limits,
-    opts: DecodeOptions,
-) -> Result<Message, Rejection> {
-    let root = reader::parse(bytes, limits)?;
+/// Decodes an inner message by the schema only. `open` calls it after verification and
+/// runs [`Message::validate`] after the sender binding; [`Message::decode_unverified`]
+/// runs `validate` straight after.
+pub(crate) fn decode_payload(bytes: &[u8], opts: DecodeOptions) -> Result<Message, Rejection> {
+    let root = reader::parse(bytes, &opts.limits)?;
     Message::read(&root, opts)
 }
 

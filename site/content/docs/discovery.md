@@ -1,6 +1,6 @@
 +++
 title = "Keys and discovery"
-description = "How uftp finds a sender's CS1 public key: a static Directory for configured deployments, the DNS records of UFTP Appendix 4, and key rollover with two keys."
+description = "How uftp finds a sender's CS1 key: a static Directory, the DNS records of UFTP Appendix 4, key rollover, and a new key pair with its TXT record."
 weight = 80
 +++
 
@@ -42,3 +42,19 @@ let keys = dns::parse_keys_txt(&txt_value)?;       // one or two keys
 
 A `cs1.` key is the Base64 of the 32-byte Ed25519 public key followed by the 32-byte
 encryption key.
+
+## A new key pair
+
+```sh
+cargo run --example keygen -- dso.example DSO
+```
+
+It draws both secrets from the operating system, prints them in libsodium's Base64 form
+(`SigningKey::from_libsodium_secret` reads the signing one), and prints the record to
+publish:
+
+```text
+_dso._usef.dso.example. IN TXT "cs1.…"
+```
+
+Keep the secrets in your key store, never in DNS or logs.

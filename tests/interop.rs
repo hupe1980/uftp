@@ -589,7 +589,7 @@ const RULE_EXCEPTIONS: &[(&str, &str, &str)] = &[
 #[test]
 #[ignore = "reads the harness output; see interop/README.md"]
 fn rules() {
-    // rule-differential/SR-002: every validator ran, except the two that read the clock.
+    // rule-differential/SR-002: every validator ran, except the three that read the clock.
     let inventory =
         std::fs::read_to_string(work().join("validators.tsv")).expect("run interop/run.sh first");
     let excluded: Vec<&str> = inventory
@@ -601,11 +601,12 @@ fn rules() {
         excluded,
         [
             "ExpirationInTheFutureValidator",
+            "NotExpiredValidator",
             "PeriodFutureOrTodayValidator"
         ]
     );
     let ran = inventory.lines().filter(|l| l.ends_with("\trun")).count();
-    assert_eq!(ran, 39, "validators run: {inventory}");
+    assert_eq!(ran, 38, "validators run: {inventory}");
 
     // rule-differential/SR-001: compare both verdicts per case. A refusal uftp expects that
     // Shapeshifter accepts, unclassified, fails here.

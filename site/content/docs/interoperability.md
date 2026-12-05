@@ -16,7 +16,7 @@ directions:
   uftp opens the result. All 26 round-trip unchanged. A tampered copy of every document is
   refused on both sides.
 - **Rules.** Shapeshifter's own validators judge 51 rule cases next to uftp: the 26 valid
-  messages and one case per rule. 39 validators run; two that read the system clock are left
+  messages and one case per rule. 38 validators run; three that read the system clock are left
   out. Both judge 37 cases the same. The other 14 are bugs or missing checks on
   Shapeshifter's side, listed below.
 
@@ -45,7 +45,7 @@ It also does not check four rules the specification names (SH-08). It accepts th
 uftp refuses all four.
 
 Several of its rejection texts differ from the specification's labels (SH-06). For example,
-it writes "Invalid Sender (not matching envelope)" where §3.5 says *Invalid Message*. Two of
+it writes "Invalid Sender (not matching envelope)" where §3.5 says *Invalid Message*. Three of
 its validators read the system clock directly, so they cannot be tested with fixed data
 (SH-05).
 

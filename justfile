@@ -26,10 +26,11 @@ lean:
     cargo check --no-default-features --features http
     ! cargo tree -e normal --no-default-features --prefix none | grep -E '^(ed25519-dalek|curve25519-dalek|sha2|base64|zeroize) v'
 
-# Both examples; the first must stay under 60 lines.
+# The examples; the first must stay under 60 lines, and two keygen runs must differ.
 examples:
     cargo run --example flex_request
     cargo run --example loopback
+    test "$(cargo run -q --example keygen -- dso.example DSO)" != "$(cargo run -q --example keygen -- dso.example DSO)"
     test "$(wc -l < examples/flex_request.rs)" -lt 60
 
 # API docs, as docs.rs builds them, with warnings as errors.
@@ -42,13 +43,14 @@ ci: lint test lean examples doc
     cargo deny --all-features check
     cargo +1.88 check --all-features --locked
 
-# Fuzz both targets for SECONDS each (needs nightly and cargo-fuzz).
+# Fuzz the three targets for SECONDS each (needs nightly and cargo-fuzz).
 fuzz SECONDS="60":
     UFTP_WRITE_FUZZ_SEEDS=1 cargo test --test robustness write_fuzz_seeds -- --ignored
     cargo +nightly fuzz run open_signed -- -dict=fuzz/uftp.dict -max_total_time={{SECONDS}}
     cargo +nightly fuzz run open_document -- -dict=fuzz/uftp.dict -max_total_time={{SECONDS}}
+    cargo +nightly fuzz run decode -- -dict=fuzz/uftp.dict -max_total_time={{SECONDS}}
 
-# Mutation testing: every mutant must be caught (slow; run it before a release).
+# Mutation testing (slow): only for a stable version change such as 1.0, not while experimental.
 mutants:
     cargo mutants --all-features
 

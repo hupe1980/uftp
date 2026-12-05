@@ -180,6 +180,7 @@ impl ResponseHeader {
         &self.meta
     }
 
+    #[cfg_attr(not(feature = "cs1"), allow(dead_code))] // used by the cs1 receive path
     pub(crate) fn meta_mut(&mut self) -> &mut Metadata {
         &mut self.meta
     }

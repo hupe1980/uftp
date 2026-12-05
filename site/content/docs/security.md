@@ -1,12 +1,12 @@
 +++
 title = "Security"
-description = "What uftp verifies before it parses, how it bounds untrusted input, and what is left to your deployment: keys, TLS, DNSSEC and authorisation."
+description = "What uftp verifies before it parses, how it bounds input, what decode_unverified skips, and what is left to you: keys, TLS, DNSSEC, authorisation."
 weight = 90
 +++
 
 ## Verified before parsed
 
-`open` is the only path from received bytes to a message:
+`open` is the path from received bytes to a message:
 1. It parses the small wrapper.
 2. It looks up the sender's keys.
 3. It verifies the Ed25519 signature *strictly*, over exactly the bytes received. A
@@ -16,8 +16,15 @@ weight = 90
 The inner SenderDomain and role must equal the wrapper's. A message cannot claim to come
 from someone else.
 
-Without the `cs1` feature there is no `open`, and so no way from received bytes to a
-message.
+`Endpoint` and the `http` adapter call `open`, and a test fails if any of them calls the
+unverified reader below.
+
+## Reading XML you already trust
+
+`Message::decode_unverified` reads plain XML with the same limits, schema and rules, but
+checks no signature, sender, role or recipient. Use it for bytes you already trust: an
+archive, a payload another system verified, a fixture. Never for bytes from a peer. A
+`SignedMessage` passed to it is refused with a pointer to `open`.
 
 ## Bounded input
 
@@ -33,8 +40,9 @@ It enforces limits while it reads:
 | element depth | 16 | 32 |
 | elements | 250,000 | — |
 
-Over HTTP, the length is checked from the headers before the body is read, and a body that is
-not its Content-Length is refused.
+They live in `DecodeOptions::limits`, which `open` (through `OpenOptions::decode`) and
+`decode_unverified` share. Over HTTP, the length is checked from the headers before the
+body is read, and a body that is not its Content-Length is refused.
 
 ## Answers that cannot be abused
 
@@ -59,5 +67,5 @@ The library does no I/O, so some things stay with your deployment:
 
 ## How this is checked
 
-Every point above has a test that would fail without it. The decoder is fuzzed, and mutation
-testing keeps the tests honest; see [How it is tested](@/docs/testing.md).
+Every point above has a test that would fail without it. `open` and the decoder are
+fuzzed; see [How it is tested](@/docs/testing.md).

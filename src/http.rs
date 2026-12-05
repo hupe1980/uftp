@@ -100,7 +100,11 @@ where
     F: FnOnce(&InternetDomain, Role) -> Result<K, KeyLookupError>,
     K: IntoKeys,
 {
-    open(checked_body(request, &options.limits)?, options, lookup)
+    open(
+        checked_body(request, &options.decode.limits)?,
+        options,
+        lookup,
+    )
 }
 
 /// The body of a request whose headers pass [`check_headers`] and whose length is the
@@ -151,7 +155,7 @@ impl Endpoint {
         F: FnOnce(&InternetDomain, Role) -> Result<K, KeyLookupError>,
         K: IntoKeys,
     {
-        let body = checked_body(request, &self.options().limits)?;
+        let body = checked_body(request, &self.options().decode.limits)?;
         self.receive(body, now, lookup)
     }
 }

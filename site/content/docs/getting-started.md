@@ -1,6 +1,6 @@
 +++
 title = "Getting started"
-description = "Add uftp, build a signed FlexRequest, receive it with an Endpoint, and answer it, in one short Rust program."
+description = "Add uftp, build a signed FlexRequest, receive it with an Endpoint, answer it, and make your own CS1 keys."
 weight = 10
 +++
 
@@ -11,11 +11,11 @@ If *DSO*, *aggregator*, *ISP* or *congestion point* are new, read
 
 ```toml
 [dependencies]
-uftp = "0.3"
+uftp = "0.4"
 # For an HTTP endpoint on the `http` 1.x types (axum, hyper, reqwest, ureq):
-# uftp = { version = "0.3", features = ["http"] }
-# Only the messages, their rules and XML, without keys or signing:
-# uftp = { version = "0.3", default-features = false }
+# uftp = { version = "0.4", features = ["http"] }
+# Only the messages, their rules and XML (both ways), without keys or signing:
+# uftp = { version = "0.4", default-features = false }
 ```
 
 Rust 1.88 or later. No build has an async runtime or a network crate.
@@ -87,8 +87,22 @@ match endpoint.receive(body, now, directory.lookup()) {
 }
 ```
 
-`examples/loopback.rs` runs a whole trade this way: request, offer, order, a replayed order,
-and a settlement the aggregator checks item by item, each answered.
+## Your own keys
+
+The examples use fixed seeds. For a real participant, make a key pair and publish its
+record:
+
+```sh
+cargo run --example keygen -- dso.example DSO
+```
+
+Load the signing secret with `SigningKey::from_libsodium_secret`, and see
+[Discovery](@/docs/discovery.md#a-new-key-pair) for the DNS record.
+
+## The whole trade
+
+`examples/loopback.rs` runs a whole trade through `Endpoint`: request, offer, order, a
+replayed order, and a settlement the aggregator checks item by item, each answered.
 
 ## Next
 

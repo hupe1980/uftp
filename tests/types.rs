@@ -1,5 +1,4 @@
-//! The simple types refuse what the XSD forbids. Each case below was
-//! chosen to catch a mutant that survived the rest of the suite.
+//! The simple types refuse what the XSD forbids, each at its boundary.
 
 mod common;
 
@@ -190,4 +189,15 @@ fn an_amount_keeps_its_scale() {
     o.options[0].price = "180.00".parse().unwrap();
     let xml = Message::from(o).encode().unwrap();
     assert!(xml.contains(r#"Price="180.00""#), "{xml}");
+}
+
+#[test]
+fn an_unknown_enumeration_value_lists_the_allowed_ones() {
+    let e = "XYZ".parse::<Role>().unwrap_err();
+    assert_eq!(e.kind(), RejectKind::Schema);
+    assert!(
+        e.to_string()
+            .starts_with("`XYZ` is not one of: AGR, CRO, DSO. "),
+        "{e}"
+    );
 }

@@ -51,6 +51,8 @@ jobs:
         run: |
           cargo run --locked --example flex_request
           cargo run --locked --example loopback
+      - name: keygen checks its own record, and two runs differ
+        run: test "$(cargo run -q --locked --example keygen -- dso.example DSO)" != "$(cargo run -q --locked --example keygen -- dso.example DSO)"
       - name: The first example stays under 60 lines
         run: test "$(wc -l < examples/flex_request.rs)" -lt 60
       - name: Docs
@@ -114,6 +116,8 @@ jobs:
         run: cargo fuzz run open_signed -- -dict=fuzz/uftp.dict -max_total_time=60 -rss_limit_mb=2048
       - name: open_document
         run: cargo fuzz run open_document -- -dict=fuzz/uftp.dict -max_total_time=60 -rss_limit_mb=2048
+      - name: decode
+        run: cargo fuzz run decode -- -dict=fuzz/uftp.dict -max_total_time=60 -rss_limit_mb=2048
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
