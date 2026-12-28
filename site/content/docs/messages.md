@@ -95,12 +95,13 @@ Without a preceding message: `FlexOffer::unsolicited` (a market platform) and
 withdraws an offer with `offer.revoke(new_id(), now)`. Options allow partial activation with
 `OfferOption::new(…).with_min_activation_factor(…)`.
 
-On the receiving side, `check_against` compares a message with the one it references:
-- **`offer.check_against(&request)`**: the parties, period, congestion point, ISP length
+On the receiving side, `check_against` compares a message with the one it references, at the
+time you received it. The sender's own TimeStamp does not decide whether an offer had expired:
+- **`offer.check_against(&request, now)`**: the parties, period, congestion point, ISP length
   and zone. It also checks that the request had not expired, and that the offer touches a
   Requested ISP.
-- **`order.check_against(&offer)`**: the option, that the ISPs and powers are copied
+- **`order.check_against(&offer, now)`**: that the offer has not expired, the option, that the ISPs and powers are copied
   unchanged, the price, the currency, and the minimum activation factor.
-- **`revocation.check_against(&offer)`**: the parties, and that the offer has not expired.
+- **`revocation.check_against(&offer, now)`**: the parties, and that the offer has not expired.
 
 The flow ends with the month's settlement; see [Settling](@/docs/settling.md).

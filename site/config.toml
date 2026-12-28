@@ -6,7 +6,7 @@
 base_url = "https://hupe1980.github.io/uftp"
 title = "uftp"
 # Under ~155 characters: a search result truncates the rest.
-description = "UFTP 3.1 (USEF Flex Trading Protocol, LF Energy Shapeshifter) in Rust: all 26 messages, CS1 signing, a receive pipeline, and conformance with the reference library."
+description = "UFTP 3.1 (USEF Flex Trading Protocol, LF Energy Shapeshifter) in Rust: all 26 messages, CS1 signing, and a receiver tested against the reference library."
 default_language = "en"
 
 compile_sass = true
@@ -35,7 +35,7 @@ repository = "https://github.com/hupe1980/uftp"
 crate = "https://crates.io/crates/uftp"
 api_docs = "https://docs.rs/uftp"
 spec = "https://github.com/shapeshifter/shapeshifter-specification"
-reference_library = "https://github.com/shapeshifter/shapeshifter-library"
+reference_library = "https://github.com/shapeshifter/shapeshifter-library-java"
 og_image = "og.png"
 og_image_width = "1200"
 og_image_height = "630"

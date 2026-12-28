@@ -542,7 +542,7 @@ fn try_into_gives_the_type_or_hands_the_message_back() {
 // response that cannot be sealed.
 #[test]
 fn every_generic_reply_encodes() {
-    // edges-and-ergonomics/SR-005: the fuzz oracle, as a deterministic test.
+    // the fuzz oracle, as a deterministic test.
     for (m, _) in all_messages() {
         for reply in [
             Reply::accepted(id(90), now()),

@@ -1,6 +1,6 @@
 +++
 title = "Settling"
-description = "The settle phase: the DSO builds a FlexSettlement from its orders, the aggregator checks every item against the orders it accepted and answers Accepted or Disputed."
+description = "Build a UFTP FlexSettlement from its orders, check every item against the orders you accepted, and answer Accepted or Disputed."
 weight = 55
 +++
 

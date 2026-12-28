@@ -17,27 +17,25 @@ cargo add uftp --features http          # + the http 1.x mapping
 cargo add uftp --no-default-features    # messages, rules and XML both ways: no keys, no signing
 ```
 
-**Status:** 0.4, experimental. Before 1.0 a minor version may change the API; the
+**Status:** 0.5, experimental. Before 1.0 a minor version may change the API; the
 [changelog](CHANGELOG.md) says how.
 
 ## Highlights
 
 - **All 26 messages of UFTP 3.1.0**, with their XML, CS1 (Ed25519) signatures, and the rules
   of §3.5 and the use cases, under the specification's own rejection reasons.
-- **A receiver that answers correctly.** A bad document gets an HTTP status. A valid message
-  that breaks a rule gets 200 and a signed Rejected response, sent only to the verified
-  sender.
+- **One receive call.** `Endpoint::receive` verifies before it parses, then checks replays, the
+  rules, the market, the clock and the outbox. A bad document gets an HTTP status; a valid
+  message that breaks a rule gets 200 and a Rejected response.
 - **The whole trade, settlement included.** Flow helpers build each message from the one
-  before (or unsolicited), and `check_against` checks it against what it answers; a
-  settlement item by item, partial activation included.
-- **One receive call.** `Endpoint::receive` verifies before it parses, then checks the rules,
-  the market, the clock, the outbox and replays, in that order.
-- **Read what you already hold.** `Message::decode_unverified` reads plain XML from an
-  archive, a verified upstream or a fixture with the same limits, schema and rules, and no
-  keys. Bytes from a peer go through `open`.
+  before, and `check_against` checks it against what it answers.
+- **Each message once.** A retry of an accepted message is acknowledged, not rejected and not
+  handed to you again. The memory can survive a restart.
+- **Read what you already hold.** `Message::decode_unverified` reads archived or already
+  verified XML with the same limits, schema and rules, and no keys.
 - **Checked against the reference.** In CI, LF Energy's Java library verifies and re-signs
-  every type uftp writes, and its validators judge 51 rule cases next to uftp. The
-  differences are its own bugs, each listed in the
+  every type uftp writes, and its validators judge 51 rule cases next to uftp. Each
+  difference, a bug or a missing check on its side, is listed in the
   [documentation](https://hupe1980.github.io/uftp/docs/interoperability/).
 - **Sans I/O.** No clock, randomness, files or network: you bring them. With the `http`
   feature it maps onto the `http` 1.x types (axum, hyper, reqwest, ureq) without a runtime.
@@ -56,11 +54,11 @@ let request = FlexRequest::new(header, expires, isps);
 let document = seal(&request.into(), Role::Dso, &dso_key)?.to_xml(); // what it POSTs
 
 // The aggregator's endpoint.
-let mut endpoint = Endpoint::new(OpenOptions::for_recipient(agr_domain), SignedDuration::from_mins(15))
+let mut endpoint = Endpoint::new(OpenOptions::for_recipient(agr_domain))
     .with_market(Market { isp_duration: IspDuration::PT15M, time_zone: "Europe/Amsterdam".parse()? });
 
 match endpoint.receive(document.as_bytes(), now, directory.lookup()) {
-    Ok(opened) => { /* offer, or answer */ }
+    Ok(opened) => { /* store it with opened.receipt(), then offer or answer */ }
     // e.http_status() answers the POST; a broken rule also gets a signed Rejected response.
     Err(e) => if let Some(answer) = e.response(new_id(), now) { /* seal and send */ },
 }

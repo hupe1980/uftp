@@ -1,7 +1,7 @@
 //! A whole trade between a DSO and an aggregator, in one process: request, offer, order
 //! and settlement, each answered with its response. Every document goes through the
-//! receive path a real endpoint uses: header check, then `Endpoint::receive` (open, market,
-//! time, outbox, replay), then the reference check.
+//! receive path a real endpoint uses: header check, then `Endpoint::receive` (open, replay,
+//! market, time, outbox), then the reference check.
 //! Run with `cargo run --example loopback`.
 
 use uftp::jiff::{SignedDuration, Timestamp};
@@ -28,7 +28,7 @@ impl Party {
             role,
             key: SigningKey::from_seed(&[seed; 32]),
             domain,
-            endpoint: Endpoint::new(options, SignedDuration::from_mins(15))
+            endpoint: Endpoint::new(options)
                 .with_market(market)
                 .with_outbox(Outbox::new(SignedDuration::from_hours(24))),
         })
@@ -124,7 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let offer: FlexOffer = opened.message().clone().try_into()?;
     offer
-        .check_against(&request)
+        .check_against(&request, now)
         .map_err(|e| opened.reject(e))?;
     println!("2. DSO got an offer with {} options", offer.options.len());
     agr.receive(
@@ -145,7 +145,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("the order was refused".into());
     };
     let received: FlexOrder = opened.message().clone().try_into()?;
-    received.check_against(&offer)?;
+    received.check_against(&offer, now)?;
     println!(
         "3. AGR accepts order {} for {}",
         received.order_reference, received.price

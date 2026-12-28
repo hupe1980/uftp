@@ -48,7 +48,7 @@ proptest! {
 
     #[test]
     fn free_text_is_refused_or_round_trips(text in any::<String>()) {
-        // complete-protocol/SR-006: never a signed document a parser refuses.
+        // never a signed document a parser refuses.
         let mut r = flex_request();
         r.contract_id = Some(text.clone());
         let m = Message::from(r);
@@ -67,7 +67,6 @@ proptest! {
 
 #[test]
 fn a_control_character_is_refused_on_encode() {
-    // complete-protocol/SR-006
     let mut r = flex_request();
     r.contract_id = Some("C\u{1}7".into());
     let e = Message::from(r).encode().unwrap_err();
@@ -77,7 +76,6 @@ fn a_control_character_is_refused_on_encode() {
 
 #[test]
 fn a_character_reference_to_nul_is_refused_on_decode() {
-    // complete-protocol/SR-006
     let xml = Message::from(flex_request()).encode().unwrap().replacen(
         r#"ContractID="C-7"#,
         r#"ContractID="&#0;C-7"#,
@@ -188,7 +186,6 @@ fn refusal(value: &str) -> String {
 
 #[test]
 fn a_newline_in_a_value_is_shown_escaped() {
-    // readable-refusals/SR-001
     let text = refusal("x\nFORGED");
     assert!(!text.contains('\n') && !text.contains('\r'), "{text}");
     assert!(text.contains(r"`x\nFORGED`"), "{text}");
@@ -196,7 +193,6 @@ fn a_newline_in_a_value_is_shown_escaped() {
 
 #[test]
 fn a_huge_value_is_cut() {
-    // readable-refusals/SR-002
     let text = refusal(&"y".repeat(200_000));
     assert!(text.len() < 300, "{} bytes", text.len());
     assert!(text.contains(&format!("`{}…`", "y".repeat(64))), "{text}");
@@ -204,7 +200,6 @@ fn a_huge_value_is_cut() {
 
 #[test]
 fn a_bidi_override_in_a_header_is_shown_escaped() {
-    // readable-refusals/SR-001
     let e = transport::check_request(Some("text/\u{202e}lmx"), Some(10), &Limits::default())
         .unwrap_err();
     let text = e.to_string();
@@ -214,7 +209,7 @@ fn a_bidi_override_in_a_header_is_shown_escaped() {
 
 #[test]
 fn a_foreign_root_name_is_cut() {
-    // readable-refusals/SR-002: names are received text too.
+    // names are received text too.
     let doc = format!("<{}/>", "R".repeat(10_000));
     let text = open(doc.as_bytes(), &OpenOptions::default(), lookup)
         .unwrap_err()
@@ -242,7 +237,6 @@ proptest! {
         value in prop_oneof![any::<String>(), escape_heavy()],
         ct in prop_oneof![any::<String>(), escape_heavy()],
     ) {
-        // readable-refusals/SR-001, SR-002
         if let Err(e) = open(with_message_id(&value).as_bytes(), &OpenOptions::default(), lookup) {
             let text = e.to_string();
             prop_assert!(text.len() <= 512, "{} bytes", text.len());
@@ -431,7 +425,7 @@ fn a_body_shorter_than_a_signature_is_refused_and_a_bare_signature_verifies() {
 
 #[test]
 fn a_run_of_bidi_controls_keeps_the_refusal_under_512_bytes() {
-    // settle-phase/SR-003: each U+202E escapes to eight bytes.
+    // each U+202E escapes to eight bytes.
     for c in ['\u{202e}', '\u{2066}', '\u{85}', '`'] {
         let value = c.to_string().repeat(200);
         let e = open(

@@ -55,7 +55,9 @@ fn by_kind() -> Vec<(&'static str, Rejection)> {
         r#"<ISP Start="70" MinPower="0" MaxPower="0"/><ISP Disposition="Available""#,
         1,
     );
-    let mut guard = ReplayGuard::new(SignedDuration::from_mins(15)).with_capacity(1);
+    let mut guard = ReplayGuard::new()
+        .with_max_age(SignedDuration::from_mins(15))
+        .with_capacity(1);
     guard
         .check(&opened(flex_order(), Role::Dso), now())
         .unwrap();
@@ -119,7 +121,7 @@ fn by_reason() -> Vec<(RejectionReason, Rejection)> {
     let mut foreign = flex_request();
     foreign.header.meta.sender_domain = "other.example".parse().unwrap();
     let foreign_inner = Message::from(foreign).encode().unwrap();
-    let mut guard = ReplayGuard::new(SignedDuration::from_mins(15));
+    let mut guard = ReplayGuard::new().with_max_age(SignedDuration::from_mins(15));
     let first = opened(flex_order(), Role::Dso);
     guard.check(&first, now()).unwrap();
     let mut changed = flex_order();
@@ -131,7 +133,6 @@ fn by_reason() -> Vec<(RejectionReason, Rejection)> {
     let mut other_day = o.clone();
     other_day.header.period = "2026-12-02".parse().unwrap();
     let mut late = o.clone();
-    late.header.meta.timestamp = at("2026-11-30T18:00:01Z");
     late.expiration = at("2026-11-30T19:00:00Z");
     let mut outside = flex_request();
     outside.isps[0].span = span(200, 1);
@@ -187,19 +188,20 @@ fn by_reason() -> Vec<(RejectionReason, Rejection)> {
         ),
         (
             R::InvalidCongestionPoint,
-            other_point.check_against(&request).unwrap_err(),
+            other_point.check_against(&request, now()).unwrap_err(),
         ),
         (
             R::UnknownReference("FlexRequestMessageID"),
-            wrong_ref.check_against(&request).unwrap_err(),
+            wrong_ref.check_against(&request, now()).unwrap_err(),
         ),
         (
             R::ReferencePeriodMismatch,
-            other_day.check_against(&request).unwrap_err(),
+            other_day.check_against(&request, now()).unwrap_err(),
         ),
         (
             R::ReferenceMessageExpired,
-            late.check_against(&request).unwrap_err(),
+            late.check_against(&request, at("2026-11-30T18:00:01Z"))
+                .unwrap_err(),
         ),
         (
             R::ReferenceMessageRevoked,
@@ -228,7 +230,7 @@ fn by_reason() -> Vec<(RejectionReason, Rejection)> {
         ),
         (
             R::ExpirationOutOfBounds,
-            early.check_against(&request).unwrap_err(),
+            early.check_against(&request, now()).unwrap_err(),
         ),
         (
             R::Other(String::new()),
@@ -272,7 +274,10 @@ fn use_case_reasons() -> Vec<(RejectionReason, Rejection)> {
     too_little.activation_factor = "0.25".parse().unwrap();
     let state = |r: R, text: &str| (r.clone(), Rejection::because(r, text));
     vec![
-        (R::InvalidSender, too_little.check_against(&o).unwrap_err()),
+        (
+            R::InvalidSender,
+            too_little.check_against(&o, now()).unwrap_err(),
+        ),
         (
             R::LackingRequestedDisposition,
             Message::from(all_available).validate().unwrap_err(),
@@ -284,11 +289,20 @@ fn use_case_reasons() -> Vec<(RejectionReason, Rejection)> {
         (R::LackingIsps, Message::from(gap).validate().unwrap_err()),
         (
             R::RequestMismatch,
-            untouched.check_against(&request).unwrap_err(),
+            untouched.check_against(&request, now()).unwrap_err(),
         ),
-        (R::IspMismatch, other_spans.check_against(&o).unwrap_err()),
-        (R::PowerMismatch, other_power.check_against(&o).unwrap_err()),
-        (R::PriceMismatch, other_price.check_against(&o).unwrap_err()),
+        (
+            R::IspMismatch,
+            other_spans.check_against(&o, now()).unwrap_err(),
+        ),
+        (
+            R::PowerMismatch,
+            other_power.check_against(&o, now()).unwrap_err(),
+        ),
+        (
+            R::PriceMismatch,
+            other_price.check_against(&o, now()).unwrap_err(),
+        ),
         state(
             R::Unauthorized,
             "agr.example is not registered with this CRO.",

@@ -4,6 +4,52 @@ All notable changes to this crate. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/), and before 1.0 a minor version may break the API.
 
+## [0.5.0] - 2026-12-28
+
+### Breaking
+
+- `Endpoint::new(options)` takes no replay window. A message may be 24 hours old and 5
+  minutes ahead; `Endpoint::with_replay_guard` sets other limits and replaces
+  `with_replay_capacity`. `ReplayGuard::new()` takes no window either.
+- `check_against` of FlexOffer, FlexOrder and FlexOfferRevocation takes `now`, the time of
+  receipt.
+- A copy of an accepted message has the new `Disposition::Acknowledge`, and
+  `Rejection::response` is `None` for it.
+- `Opened::is_fresh` and `Opened::signature` are removed. Use `ReplayGuard`, `Opened::receipt`
+  and the first 64 bytes of `Opened::sealed`.
+- `validate`, `seal` and `open` do not judge the periods of portfolio updates; call
+  `check_periods`.
+
+### Added
+
+- `Endpoint::forget` and `ReplayGuard::forget` take back a message you did not store.
+- `Opened::receipt`, `Receipt` and `ReplayGuard::with_receipts` keep the replay memory across
+  a restart.
+- `check_periods` on `AgrPortfolioUpdate` and `DsoPortfolioUpdate`.
+- Spec note SS-27: removing a congestion point.
+- `SECURITY.md`.
+
+### Fixed
+
+- A retry was refused once the message was older than the replay window, 15 minutes in the
+  documentation's examples. Senders retry for at least an hour.
+- The retry of an accepted message was answered with a Rejected response. It is acknowledged
+  (§3.5), also after its offer has expired.
+- Content signed again after a key rollover was a *Duplicate Identifier*.
+- A backdated order, offer or revocation passed against an expired reference.
+- The DSOPortfolioUpdate that removes a congestion point (§3.6.1) could be neither sealed nor
+  opened when a connection outlasted the point.
+- `FlexOffer::option` took the first of several options with the same reference; it refuses
+  the reference as ambiguous.
+- ISP-Duration is read in every `xs:duration` form of whole minutes (`PT1H`, `PT900S`).
+- Date-times follow `xs:dateTime`: a space for the `T`, a missing second or a bracketed zone
+  is refused; `24:00:00` and more than nine fraction digits are accepted.
+
+### Changed
+
+- `sha2` is a direct dependency under `cs1`.
+- The Shapeshifter differential runs against shapeshifter-core 4.0.0.
+
 ## [0.4.0] - 2026-12-05
 
 ### Breaking
@@ -54,9 +100,6 @@ All notable changes to this crate. The format follows
   followed §2.4.4. It now accepts a price within 0.0001 of the order's Price ×
   ActivationFactor.
 
-[0.4.0]: https://github.com/hupe1980/uftp/releases/tag/v0.4.0
-[0.3.0]: https://github.com/hupe1980/uftp/releases/tag/v0.3.0
-
 ## [0.2.0] - 2026-11-29
 
 ### Added
@@ -80,8 +123,6 @@ All notable changes to this crate. The format follows
 - A refusal could exceed 512 bytes when a quoted value was made of characters with long
   escapes. Quoted values are now also cut at 128 escaped bytes.
 
-[0.2.0]: https://github.com/hupe1980/uftp/releases/tag/v0.2.0
-
 ## [0.1.0] - 2026-11-29
 
 The first release: UFTP 3.1.0 in Rust.
@@ -103,8 +144,12 @@ The first release: UFTP 3.1.0 in Rust.
   feature on the `http` 1.x types.
 - Refusal texts that are safe to log: received text escaped, at most 512 bytes.
 
-[0.1.0]: https://github.com/hupe1980/uftp/releases/tag/v0.1.0
-
 ## [0.0.0] - 2026-11-28
 
 - Name reservation.
+
+[0.5.0]: https://github.com/hupe1980/uftp/releases/tag/v0.5.0
+[0.4.0]: https://github.com/hupe1980/uftp/releases/tag/v0.4.0
+[0.3.0]: https://github.com/hupe1980/uftp/releases/tag/v0.3.0
+[0.2.0]: https://github.com/hupe1980/uftp/releases/tag/v0.2.0
+[0.1.0]: https://github.com/hupe1980/uftp/releases/tag/v0.1.0

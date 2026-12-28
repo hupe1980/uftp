@@ -31,7 +31,7 @@ fn a_partially_ordered_trade_settles_without_signing() {
             .with_min_activation_factor("0.50".parse().unwrap()),
         ],
     );
-    offer.check_against(&request).unwrap();
+    offer.check_against(&request, now()).unwrap();
     let order = offer
         .order(
             None,
@@ -41,7 +41,7 @@ fn a_partially_ordered_trade_settles_without_signing() {
             "ORD-1",
         )
         .unwrap();
-    order.check_against(&offer).unwrap();
+    order.check_against(&offer, now()).unwrap();
 
     let isp = SettlementIsp {
         span: span(69, 8),

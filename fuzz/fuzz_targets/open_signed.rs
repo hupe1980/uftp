@@ -1,5 +1,3 @@
-//! edges-and-ergonomics/SR-005.
-//!
 //! Arbitrary bytes as the inner XML under a valid signature, so the fuzzer reaches the
 //! inner decoder and the rules through the public `open`. The first byte picks the
 //! signing party (DSO, AGR, CRO). `cargo +nightly fuzz run open_signed`.

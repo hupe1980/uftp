@@ -65,7 +65,7 @@ jobs:
           if cargo tree -e normal --prefix none --features http | grep -E '^(tokio|reqwest|hyper|mio) v'; then exit 1; fi
 
   interop:
-    name: Interop (Shapeshifter 3.7.0 votes)
+    name: Interop (Shapeshifter 4.0.0 votes)
     runs-on: ubuntu-latest
     # The harness runs third-party Java: read-only token, no secrets.
     permissions:
@@ -130,6 +130,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: EmbarkStudios/cargo-deny-action@v2
+      - name: Advisories of the fuzz lockfile
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: fuzz/Cargo.toml
+          command-arguments: advisories
 
   msrv:
     name: MSRV

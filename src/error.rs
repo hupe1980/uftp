@@ -74,6 +74,9 @@ pub enum Disposition {
     /// Answer the HTTP request with 200, then send a Rejected response message, if
     /// [`Rejection::response`] gives one.
     Respond,
+    /// Answer the HTTP request with 200 and send nothing else: the message is a copy of one
+    /// already accepted, which counts as submitted `[UFTP §3.5 Already Submitted]`.
+    Acknowledge,
 }
 
 /// A refusal, with the rule that was broken and, where there is one, the attribute or
@@ -161,6 +164,9 @@ impl Rejection {
     #[must_use]
     pub fn disposition(&self) -> Disposition {
         match self.kind {
+            RejectKind::Rule if self.reason == Some(RejectionReason::AlreadySubmitted) => {
+                Disposition::Acknowledge
+            }
             RejectKind::Rule => Disposition::Respond,
             k => Disposition::Transport(k.http_status()),
         }
@@ -209,8 +215,8 @@ impl Rejection {
     }
 
     /// How long a sender should wait before it retries: set on the 429 of a full
-    /// [`ReplayGuard`](crate::ReplayGuard) quota, until its oldest entry leaves the
-    /// window. `http::response` sends it as `Retry-After`.
+    /// [`ReplayGuard`](crate::ReplayGuard) quota, until its oldest entry
+    /// leaves. `http::response` sends it as `Retry-After`.
     #[must_use]
     pub fn retry_after(&self) -> Option<SignedDuration> {
         self.retry_after
@@ -238,11 +244,16 @@ impl Rejection {
 
     /// The signed-to-be Rejected response to send back, addressed to the verified sender
     /// (`[UFTP §4.2.2 SenderDomain]`). `None` when the rejection was raised before the signature verified
-    /// (`[UFTP App. 4 §4]`), and for responses and TestMessages, which are never answered.
+    /// (`[UFTP App. 4 §4]`), for a copy of an accepted message
+    /// ([`Disposition::Acknowledge`]), and for responses and TestMessages, which are never
+    /// answered.
     #[cfg(feature = "cs1")]
     #[cfg_attr(docsrs, doc(cfg(feature = "cs1")))]
     #[must_use]
     pub fn response(&self, message_id: MessageUuid, timestamp: Timestamp) -> Option<Message> {
+        if self.disposition() == Disposition::Acknowledge {
+            return None;
+        }
         let opened = self.bounce.as_deref()?;
         opened.reply(Reply::rejected(message_id, timestamp, self))
     }

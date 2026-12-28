@@ -25,7 +25,6 @@ fn read(xml: &str) -> Result<Message, Rejection> {
 
 #[test]
 fn every_type_reads_back_equal() {
-    // decode-unverified/SR-005
     for (message, _) in all_messages() {
         let xml = message.encode().unwrap();
         assert_eq!(read(&xml).unwrap(), message, "{}", message.type_name());
@@ -39,7 +38,6 @@ fn every_type_reads_back_equal() {
 
 #[test]
 fn a_broken_rule_is_refused_and_has_no_response() {
-    // decode-unverified/SR-005
     let e = read(&rule_breaking_request()).unwrap_err();
     assert_eq!(e.kind(), RejectKind::Rule, "{e}");
     assert_eq!(
@@ -87,7 +85,6 @@ fn an_xml_declaration_is_read() {
 
 #[test]
 fn limits_apply() {
-    // decode-unverified/SR-004
     let xml = Message::from(flex_settlement()).encode().unwrap();
     let at = |limits: Limits| {
         Message::decode_unverified(&xml, DecodeOptions::default().with_limits(limits))
@@ -109,7 +106,6 @@ fn limits_apply() {
 #[cfg(feature = "cs1")]
 #[test]
 fn an_envelope_is_refused_with_a_hint() {
-    // decode-unverified/SR-003
     let doc = seal(&Message::from(flex_request()), Role::Dso, &dso_key())
         .unwrap()
         .to_xml();
@@ -121,7 +117,6 @@ fn an_envelope_is_refused_with_a_hint() {
 #[cfg(feature = "cs1")]
 #[test]
 fn refusals_match_those_of_open() {
-    // decode-unverified/SR-004, decode-unverified/SR-005
     let deep = format!("{}<TestMessage/>{}", "<a>".repeat(40), "</a>".repeat(40));
     for inner in [rule_breaking_request(), "<html/>".to_string(), deep] {
         let opened = open(

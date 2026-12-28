@@ -8,7 +8,7 @@ Signature (401): The body does not verify under the sender's public signing key.
 KeyLookup (419): No public key for unknown.example as DSO: unknown.example is not a known DSO. [UFTP App. 4 §4] sender key lookup
 LengthRequired (411): The request has no Content-Length. [UFTP App. 4 §4] Content-Length
 Header (400): The Content-Type is `application/json`; UFTP messages are text/xml. [UFTP App. 4 §4] Content-Type text/xml, UTF-8
-RateLimited (429): dso.example has reached this endpoint's limit of 1 remembered message; retry when older ones leave the 15m window. [UFTP App. 4 §4] 429 Too Many Requests
+RateLimited (429): dso.example has reached this endpoint's limit of 1 remembered message; retry when older ones are 15m old. [UFTP App. 4 §4] 429 Too Many Requests
 Rule (200): FlexRequest/ISP[2]: ISP conflict: ISP 70 is addressed twice (ISPs 69–76 and ISP 70). [UFTP §4.2.1] each ISP in a period may only be addressed once
 
 Power discrepancy: FlexRequest/ISP[1]: Power discrepancy: MinPower 1000 is greater than MaxPower 0. [UFTP §3.8.2] MinPower ≤ MaxPower
@@ -22,13 +22,13 @@ Time zone rejected: FlexRequest/@TimeZone: Time zone rejected: Europe/Amsterdam 
 Invalid congestion point: FlexOffer/@CongestionPoint: Invalid congestion point: CongestionPoint is ean.871685900012636544; the referenced message has ean.871685900012636543. [UFTP §3.5]
 Unknown reference FlexRequestMessageID: FlexOffer/@FlexRequestMessageID: Unknown reference FlexRequestMessageID: FlexRequestMessageID is 2a2a2a2a-2a2a-2a2a-2a2a-2a2a2a2a2a2a, but the message it is checked against is 01010101-0101-0101-0101-010101010101. [UFTP §3.5]
 Reference Period mismatch: FlexOffer/@Period: Reference Period mismatch: Period is 2026-12-02; the referenced message has 2026-12-01. [UFTP §3.5]
-Reference message expired: FlexOffer: Reference message expired: The FlexRequest expired at 2026-11-30T18:00:00Z, before this message was made at 2026-11-30T18:00:01Z. [UFTP §3.5]
+Reference message expired: FlexOffer: Reference message expired: The FlexRequest expired at 2026-11-30T18:00:00Z, before 2026-11-30T18:00:01Z. [UFTP §3.5]
 Reference message revoked: Reference message revoked: FlexOffer 03030303-0303-0303-0303-030303030303 was revoked at 13:00. [UFTP §3.5]
 ISPs out of bounds: FlexRequest/ISP[1]: ISPs out of bounds: ISP 200 crosses the end of 2026-12-01 (96 ISPs). [UFTP §4.2.1] ISP elements may not cross period boundaries
 ISP conflict: FlexRequest/ISP[3]: ISP conflict: ISP 70 is addressed twice (ISPs 69–76 and ISP 70). [UFTP §4.2.1] each ISP in a period may only be addressed once
 Period out of bounds: FlexSettlement: Period out of bounds: PeriodEnd 2026-10-31 is before PeriodStart 2026-12-01. [XSD FlexSettlementType] PeriodStart ≤ PeriodEnd
 ExpirationDateTime out of bounds: FlexOffer/@ExpirationDateTime: ExpirationDateTime out of bounds: The offer expires at 2026-11-30T11:00:00Z, before it was made at 2026-11-30T12:00:00Z. [UFTP §3.5]
-TimeStamp outside the accepted window: TimeStamp outside the accepted window: The message is stamped 2026-11-30T12:00:00Z; this endpoint accepts messages stamped within 15m of 2026-11-30T12:30:00Z. [UFTP §3.5]
+TimeStamp outside the accepted window: TimeStamp outside the accepted window: The message is stamped 2026-11-30T12:00:00Z, over 15m before 2026-11-30T12:30:00Z. [UFTP §3.5]
 Invalid Sender: FlexOrder/@ActivationFactor: Invalid Sender: ActivationFactor 0.25 is below option A's MinActivationFactor 0.50. [UFTP §3.5]
 Lacking Requested Disposition: FlexRequest: Lacking Requested Disposition: No ISP has Disposition="Requested"; a FlexRequest asks for flexibility in at least one. [UFTP §4.2.18] at least one ISP should have Disposition = Requested
 Requested Power discrepancy: FlexRequest/ISP[1]: Requested Power discrepancy: MinPower -10000 and MaxPower 10000 point both ways; a Requested ISP asks for less (MaxPower ≤ 0) or more (MinPower ≥ 0). [UFTP §3.8.2] a Requested ISP has a direction

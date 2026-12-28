@@ -1,6 +1,6 @@
 //! The receive pipeline, in one call.
 
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 
 use crate::directory::{IntoKeys, KeyLookupError};
 use crate::envelope::{OpenOptions, Opened, open};
@@ -16,31 +16,42 @@ use crate::types::{InternetDomain, Role};
 /// [`receive`](Self::receive) runs:
 /// 1. [`open`]: wrapper, key lookup, strict signature check, schema, sender binding,
 ///    role, the rules of the message type, recipient;
-/// 2. [`Market::check`], if a market is set;
-/// 3. [`Message::check_time`](crate::Message::check_time) at `now`;
-/// 4. [`Outbox::check`], if an outbox is set: a response must answer a request this
-///    endpoint [`sent`](Self::sent);
-/// 5. [`ReplayGuard::check`].
+/// 2. the [`ReplayGuard`]: the message's age, and whether it was accepted before. This
+///    comes before the rules, so the retry of an accepted offer is a copy even after the
+///    offer expired;
+/// 3. [`Market::check`], if a market is set;
+/// 4. [`Message::check_time`](crate::Message::check_time) at `now`;
+/// 5. [`Outbox::check`], if an outbox is set: a response must answer a request this
+///    endpoint [`sent`](Self::sent).
 ///
-/// The replay guard runs last, so it remembers only messages the endpoint accepted. A
-/// refused message's correction, sent with the same MessageID, is judged afresh, not
-/// answered `Duplicate Identifier`. Every refusal after step 1 carries the message, so
-/// [`Rejection::response`] gives the Rejected response to send.
+/// Only a message that passes them all is remembered. A refused message's correction, sent
+/// with the same MessageID, is judged afresh, not answered `Duplicate Identifier`. Every
+/// refusal after step 1 carries the message, so [`Rejection::response`] gives the Rejected
+/// response to send, if one is due.
+///
+/// `Ok` means: act on this message, once. A copy of an accepted message is an `Err` with
+/// [`Disposition::Acknowledge`](crate::Disposition::Acknowledge): HTTP 200 and no response.
 ///
 /// ```
 /// # use uftp::*;
-/// # use uftp::jiff::{SignedDuration, Timestamp};
-/// # fn handle(body: &[u8], directory: &Directory, now: Timestamp, id: MessageUuid) -> Result<(), Rejection> {
-/// let mut endpoint = Endpoint::new(OpenOptions::for_recipient("agr.example".parse()?), SignedDuration::from_mins(15))
+/// # use uftp::jiff::Timestamp;
+/// # fn store(_: &Opened, _: Receipt) -> Result<(), std::io::Error> { Ok(()) }
+/// # fn handle(body: &[u8], directory: &Directory, now: Timestamp, id: MessageUuid) -> Result<u16, Rejection> {
+/// let mut endpoint = Endpoint::new(OpenOptions::for_recipient("agr.example".parse()?))
 ///     .with_market(Market { isp_duration: IspDuration::PT15M, time_zone: "Europe/Amsterdam".parse()? });
 /// match endpoint.receive(body, now, directory.lookup()) {
-///     Ok(opened) => { /* the application's turn */ }
+///     // Store the message and its receipt in one transaction, then answer 200.
+///     Ok(opened) if store(&opened, opened.receipt()).is_ok() => Ok(200),
+///     Ok(opened) => {
+///         endpoint.forget(&opened); // the sender's retry is judged afresh
+///         Ok(503)
+///     }
 ///     Err(e) => {
-///         // e.http_status() answers the POST; a Rejected response may follow.
 ///         if let Some(_answer) = e.response(id, now) { /* seal and send */ }
+///         Ok(e.http_status())
 ///     }
 /// }
-/// # Ok(()) }
+/// # }
 /// ```
 #[derive(Debug, Clone)]
 pub struct Endpoint {
@@ -51,16 +62,23 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    /// A receiver with these options and a replay window: TimeStamps further than
-    /// `replay_window` from `now` are refused, and ids are remembered for as long.
+    /// A receiver with these options and a [`ReplayGuard`] with its default limits.
     #[must_use]
-    pub fn new(options: OpenOptions, replay_window: SignedDuration) -> Self {
+    pub fn new(options: OpenOptions) -> Self {
         Self {
             options,
-            guard: ReplayGuard::new(replay_window),
+            guard: ReplayGuard::new(),
             market: None,
             outbox: None,
         }
+    }
+
+    /// Replaces the replay guard: one with other limits, or one restored from the
+    /// [receipts](Opened::receipt) stored before a restart.
+    #[must_use]
+    pub fn with_replay_guard(mut self, guard: ReplayGuard) -> Self {
+        self.guard = guard;
+        self
     }
 
     /// Adds the market's ISP duration and time zone rules.
@@ -78,7 +96,8 @@ impl Endpoint {
         self
     }
 
-    /// Records a message this endpoint sends, if it has an outbox.
+    /// Records a message this endpoint sends at `now`, if it has an outbox. To rebuild the
+    /// outbox after a restart, record the stored messages again with the time each was sent.
     pub fn sent(&mut self, message: &Message, now: Timestamp) {
         if let Some(outbox) = &mut self.outbox {
             outbox.record(message, now);
@@ -91,11 +110,11 @@ impl Endpoint {
         self.outbox.as_ref()
     }
 
-    /// Sets how many messages are remembered per sender; more is refused with 429.
-    #[must_use]
-    pub fn with_replay_capacity(mut self, per_sender: usize) -> Self {
-        self.guard = self.guard.with_capacity(per_sender);
-        self
+    /// Forgets a message [`receive`](Self::receive) returned, because you do not keep it:
+    /// storing it failed, or you refused it for a reason of your own. A retry, or a
+    /// correction with its MessageID, is then judged afresh. See [`ReplayGuard::forget`].
+    pub fn forget(&mut self, opened: &Opened) -> bool {
+        self.guard.forget(opened)
     }
 
     /// The options `open` runs with.
@@ -120,6 +139,7 @@ impl Endpoint {
         K: IntoKeys,
     {
         let opened = open(document, &self.options, lookup)?;
+        let receipt = self.guard.admit(&opened, now)?;
         if let Some(market) = &self.market {
             market
                 .check(opened.message())
@@ -132,7 +152,7 @@ impl Endpoint {
         if let Some(outbox) = &mut self.outbox {
             outbox.check(&opened, now)?;
         }
-        self.guard.check(&opened, now)?;
+        self.guard.remember(receipt, now)?;
         Ok(opened)
     }
 }

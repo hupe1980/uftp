@@ -496,22 +496,48 @@ impl IspDuration {
 impl FromStr for IspDuration {
     type Err = Rejection;
     fn from_str(s: &str) -> Result<Self, Rejection> {
-        let minutes = s
-            .strip_prefix("PT")
-            .and_then(|m| m.strip_suffix('M'))
-            .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit()))
-            .and_then(|m| m.parse::<u16>().ok())
-            .ok_or_else(|| {
-                Rejection::schema(
-                    "[UFTP §4.2.2 ISP-Duration]",
-                    format!(
-                        "{s} is not a duration in whole minutes such as PT15M.",
-                        s = crate::error::quote(&s)
-                    ),
-                )
-            })?;
+        let minutes = whole_minutes(s).ok_or_else(|| {
+            Rejection::schema(
+                "[UFTP §4.2.2 ISP-Duration]",
+                format!(
+                    "{s} is not a duration in whole minutes such as PT15M.",
+                    s = crate::error::quote(&s)
+                ),
+            )
+        })?;
         Self::from_minutes(minutes)
     }
+}
+
+/// The minutes of an `xs:duration` in days, hours, minutes and seconds: `PT1H`, `PT60M` and
+/// `PT3600S` are one length. Years and months have no fixed length and are refused.
+fn whole_minutes(s: &str) -> Option<u16> {
+    let (days, time) = match s.strip_prefix('P')?.split_once('T') {
+        Some((d, t)) if !t.is_empty() => (d, t),
+        Some(_) => return None,
+        None => (&s[1..], ""),
+    };
+    let mut seconds: u32 = 0;
+    let mut fields = 0;
+    for (mut text, units) in [
+        (days, &[('D', 86_400)][..]),
+        (time, &[('H', 3600), ('M', 60), ('S', 1)][..]),
+    ] {
+        for &(unit, length) in units {
+            if let Some((n, rest)) = text.split_once(unit) {
+                if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                seconds = seconds.checked_add(n.parse::<u32>().ok()?.checked_mul(length)?)?;
+                fields += 1;
+                text = rest;
+            }
+        }
+        if !text.is_empty() {
+            return None;
+        }
+    }
+    (fields > 0 && seconds % 60 == 0).then(|| u16::try_from(seconds / 60).ok())?
 }
 
 impl fmt::Display for IspDuration {
@@ -785,6 +811,6 @@ mod tests {
         assert!("PT15M30S".parse::<IspDuration>().is_err());
         assert!("PT7M".parse::<IspDuration>().is_err());
         assert!("PT0M".parse::<IspDuration>().is_err());
-        assert!("P1D".parse::<IspDuration>().is_err());
+        assert_eq!("P1D".parse::<IspDuration>().unwrap().minutes(), 1440);
     }
 }

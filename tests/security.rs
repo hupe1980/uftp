@@ -7,7 +7,6 @@ mod common;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use common::*;
-use uftp::jiff::SignedDuration;
 use uftp::*;
 
 fn sealed_request() -> SignedMessage {
@@ -42,11 +41,10 @@ fn sign_raw(key: &SigningKey, msg: &[u8]) -> Vec<u8> {
     out
 }
 
-// --- SR-001: verify before parse -------------------------------------------------------
+// --- verify before parse -------------------------------------------------------
 
 #[test]
 fn sr001_wrong_key_is_401_and_body_never_parsed() {
-    // wire-core/SR-001, decode-unverified/SR-001
     // The body is not XML at all: if the decoder ran first, this would be a 400.
     let doc = forge("this is not XML <<<", DSO, "DSO", &agr_key());
     let e = open_doc(&doc).unwrap_err();
@@ -56,14 +54,12 @@ fn sr001_wrong_key_is_401_and_body_never_parsed() {
 
 #[test]
 fn sr001_valid_request_opens() {
-    // wire-core/SR-001
     let opened = open_doc(&sealed_request().to_xml()).unwrap();
     assert_eq!(opened.message(), &Message::FlexRequest(flex_request()));
 }
 
 #[test]
 fn sr001_failed_lookup_is_419() {
-    // wire-core/SR-001
     let doc = sealed_request().to_xml();
     let e = open(doc.as_bytes(), &OpenOptions::default(), |_, _| {
         Err::<PublicKeys, _>(KeyLookupError("DNS SERVFAIL".into()))
@@ -76,24 +72,22 @@ fn sr001_failed_lookup_is_419() {
 
 #[test]
 fn sr001_tampered_body_is_401() {
-    // wire-core/SR-001
     let mut s = sealed_request();
     let last = s.body.len() - 3;
     s.body[last] ^= 0x01;
     assert_eq!(open_doc(&s.to_xml()).unwrap_err().http_status(), 401);
 }
 
-// --- SR-002: sender binding and roles ---------------------------------------------------
+// --- sender binding and roles ---------------------------------------------------
 
 #[test]
 fn sr002_inner_domain_must_match_wrapper() {
-    // wire-core/SR-002
     let mut req = flex_request();
     req.header.meta.sender_domain = "other.example".parse().unwrap();
     let inner = Message::from(req).encode().unwrap();
     let doc = forge(&inner, DSO, "DSO", &dso_key());
     let e = open_doc(&doc).unwrap_err();
-    // Superseded by complete-protocol/SR-001: valid UFTP XML from a verified sender is
+    // Valid UFTP XML from a verified sender is
     // answered with 200 and a Rejected response (UFTP App. 4 §4), "Invalid Message".
     assert_eq!(e.http_status(), 200);
     assert_eq!(e.reason(), Some(&RejectionReason::InvalidMessage));
@@ -111,7 +105,6 @@ fn sr002_inner_domain_must_match_wrapper() {
 
 #[test]
 fn sr002_agr_may_not_send_flex_order() {
-    // wire-core/SR-002
     let mut order = flex_order();
     order.header.meta.sender_domain = AGR.parse().unwrap();
     let inner = Message::from(order.clone()).encode().unwrap();
@@ -127,11 +120,10 @@ fn sr002_agr_may_not_send_flex_order() {
     assert!(seal(&order.into(), Role::Agr, &agr_key()).is_err());
 }
 
-// --- SR-003: no DTD, no entities ---------------------------------------------------------
+// --- no DTD, no entities ---------------------------------------------------------
 
 #[test]
 fn sr003_recursive_entity_in_wrapper_refused() {
-    // wire-core/SR-003
     let doc = r#"<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;">]><SignedMessage SenderDomain="dso.example" SenderRole="DSO" Body="&lol2;"/>"#;
     let e = open_doc(doc).unwrap_err();
     assert_eq!(e.http_status(), 400);
@@ -140,7 +132,6 @@ fn sr003_recursive_entity_in_wrapper_refused() {
 
 #[test]
 fn sr003_external_entity_in_signed_body_refused() {
-    // wire-core/SR-003
     let inner = r#"<?xml version="1.0"?><!DOCTYPE x [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><TestMessage Version="3.1.0" SenderDomain="dso.example" RecipientDomain="agr.example" TimeStamp="2026-11-30T12:00:00Z" MessageID="01010101-0101-0101-0101-010101010101" ConversationID="&xxe;"/>"#;
     let e = open_doc(&forge(inner, DSO, "DSO", &dso_key())).unwrap_err();
     assert_eq!(e.http_status(), 400);
@@ -149,16 +140,14 @@ fn sr003_external_entity_in_signed_body_refused() {
 
 #[test]
 fn sr003_processing_instruction_refused() {
-    // wire-core/SR-003
     let doc = r#"<?xml version="1.0"?><?evil cmd?><SignedMessage SenderDomain="dso.example" SenderRole="DSO" Body=""/>"#;
     assert!(open_doc(doc).unwrap_err().rule_ref().contains("[XML]"));
 }
 
-// --- SR-004: limits ------------------------------------------------------------------
+// --- limits ------------------------------------------------------------------
 
 #[test]
 fn sr004_oversized_document_refused_by_size() {
-    // wire-core/SR-004
     let big = format!(
         r#"<SignedMessage SenderDomain="dso.example" SenderRole="DSO" Body="{}"/>"#,
         "A".repeat(5 * 1024 * 1024)
@@ -169,7 +158,6 @@ fn sr004_oversized_document_refused_by_size() {
 
 #[test]
 fn sr004_deep_nesting_refused() {
-    // wire-core/SR-004
     let deep = format!(
         "<SignedMessage>{}{}</SignedMessage>",
         "<x>".repeat(10_000),
@@ -180,7 +168,6 @@ fn sr004_deep_nesting_refused() {
 
 #[test]
 fn sr004_caller_lowered_limit_applies() {
-    // wire-core/SR-004
     // The decoded body is always smaller than its Base64 in the wrapper, so the wrapper's
     // byte limit bounds the body as well; the body is still checked against it.
     let doc = sealed_request().to_xml();
@@ -195,7 +182,6 @@ fn sr004_caller_lowered_limit_applies() {
 
 #[test]
 fn sr004_limits_cannot_be_disabled() {
-    // wire-core/SR-004
     let l = Limits::default()
         .with_max_bytes(usize::MAX)
         .with_max_depth(0)
@@ -205,11 +191,10 @@ fn sr004_limits_cannot_be_disabled() {
     assert_eq!(l.max_elements(), Limits::MAX_ELEMENTS_CAP);
 }
 
-// --- SR-005: strict signatures and keys -------------------------------------------------
+// --- strict signatures and keys -------------------------------------------------
 
 #[test]
 fn sr005_non_canonical_s_refused() {
-    // wire-core/SR-005
     // Add the group order L to S: the same signature in a non-canonical encoding.
     const L: [u8; 32] = [
         0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde,
@@ -227,7 +212,6 @@ fn sr005_non_canonical_s_refused() {
 
 #[test]
 fn sr005_small_order_key_refused() {
-    // wire-core/SR-005
     // The identity point (y = 1) has small order.
     let mut bytes = [0u8; 64];
     bytes[0] = 1;
@@ -239,7 +223,6 @@ fn sr005_small_order_key_refused() {
 
 #[test]
 fn sr005_key_length_and_prefix() {
-    // wire-core/SR-005
     assert!(
         format!("cs1.{}", STANDARD.encode([9u8; 63]))
             .parse::<PublicKeys>()
@@ -256,29 +239,10 @@ fn sr005_key_length_and_prefix() {
     );
 }
 
-// --- SR-006: replay inputs ----------------------------------------------------------------
-
-#[test]
-fn sr006_freshness_window() {
-    // wire-core/SR-006
-    let opened = open_doc(&sealed_request().to_xml()).unwrap();
-    assert_eq!(opened.message_id(), id(1));
-    assert_eq!(opened.conversation_id(), id(1));
-    let later = now().checked_add(SignedDuration::from_mins(10)).unwrap();
-    assert!(!opened.is_fresh(later, SignedDuration::from_mins(5)));
-    assert!(opened.is_fresh(later, SignedDuration::from_mins(15)));
-    let earlier = now().checked_sub(SignedDuration::from_mins(10)).unwrap();
-    assert!(
-        !opened.is_fresh(earlier, SignedDuration::from_mins(5)),
-        "a timestamp from the future is not fresh either"
-    );
-}
-
-// --- SR-007: key hygiene ----------------------------------------------------------------
+// --- key hygiene ----------------------------------------------------------------
 
 #[test]
 fn sr007_debug_reveals_nothing() {
-    // wire-core/SR-007
     let seed = [0x5a; 32];
     let k = SigningKey::from_seed(&seed);
     let shown = format!("{k:?} {k:#?}");
@@ -289,11 +253,10 @@ fn sr007_debug_reveals_nothing() {
     assert!(shown.contains("redacted"));
 }
 
-// --- SR-008: evidence -----------------------------------------------------------------------
+// --- evidence -----------------------------------------------------------------------
 
 #[test]
 fn sr008_sealed_bytes_returned_and_reverifiable() {
-    // wire-core/SR-008
     let s = sealed_request();
     let opened = open_doc(&s.to_xml()).unwrap();
     assert_eq!(opened.sealed(), &s.body[..]);
@@ -311,11 +274,10 @@ fn sr008_sealed_bytes_returned_and_reverifiable() {
     );
 }
 
-// --- decode-unverified/SR-001: the receive path never reads unverified -------------------
+// --- the receive path never reads unverified -------------------
 
 #[test]
 fn the_receive_path_never_calls_the_unverified_reader() {
-    // decode-unverified/SR-001
     // `open`, `Endpoint` and `http` are the receive path; the wrong-key test above shows
     // that `open` refuses before parsing.
     for (file, source) in [

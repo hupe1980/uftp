@@ -1,7 +1,7 @@
 # Shapeshifter conformance harness
 
 A differential test of `uftp` against LF Energy's reference implementation,
-`org.lfenergy.shapeshifter:shapeshifter-core` 3.7.0. It is dev-only: not part of the crate,
+`org.lfenergy.shapeshifter:shapeshifter-core` 4.0.0. It is dev-only: not part of the crate,
 not published. CI runs it in the `interop` job.
 
 ```sh
@@ -15,9 +15,9 @@ its own XSDs. It then re-serialises and re-signs the payload, and uftp must open
 result to the same message. A tampered copy of each document must fail verification.
 
 Then Shapeshifter's validators vote:
-- All 41 classes in `validation.base` and `validation.message` are built by reflection,
+- All 40 classes in `validation.base` and `validation.message` are built by reflection,
   with stubs for integrator state.
-- Two are excluded because they read the system clock.
+- Three are excluded because they read the system clock.
 - They judge 51 rule cases: the 26 fixtures and one case per uftp rule.
 - `tests/interop.rs::rules` compares each verdict with uftp's.
 

@@ -71,7 +71,6 @@ fn the_post_opens_and_is_answered_200_empty() {
 
 #[test]
 fn missing_content_length_is_411_from_the_headers_alone() {
-    // edges-and-ergonomics/SR-002
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("text/xml"));
     let e = uftp::http::check_headers(&headers, &Limits::default()).unwrap_err();
@@ -81,7 +80,6 @@ fn missing_content_length_is_411_from_the_headers_alone() {
 
 #[test]
 fn a_length_over_the_limit_is_400_from_the_headers_alone() {
-    // edges-and-ergonomics/SR-002
     let limits = Limits::default();
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("text/xml"));
@@ -96,7 +94,6 @@ fn a_length_over_the_limit_is_400_from_the_headers_alone() {
 
 #[test]
 fn a_body_longer_than_its_content_length_is_400_and_not_parsed() {
-    // edges-and-ergonomics/SR-001
     let body = "<".repeat(5_000); // would be a schema error if it were parsed
     let e = uftp::http::open_request(&post(&body, Some("100")), &options(), lookup).unwrap_err();
     assert_eq!(e.kind(), RejectKind::Header);
@@ -115,7 +112,6 @@ fn a_body_longer_than_its_content_length_is_400_and_not_parsed() {
 
 #[test]
 fn disagreeing_or_unparsable_content_lengths_are_400() {
-    // edges-and-ergonomics/SR-001
     let limits = Limits::default();
     let base = || {
         let mut h = HeaderMap::new();
@@ -153,7 +149,6 @@ fn disagreeing_or_unparsable_content_lengths_are_400() {
 
 #[test]
 fn a_rule_failure_is_answered_200_and_its_response_is_kept() {
-    // edges-and-ergonomics/SR-004
     let inner = Message::from(flex_request()).encode().unwrap().replacen(
         r#"<ISP Disposition="Available""#,
         r#"<ISP Start="70" MinPower="0" MaxPower="0"/><ISP Disposition="Available""#,
@@ -176,7 +171,6 @@ fn a_rule_failure_is_answered_200_and_its_response_is_kept() {
 
 #[test]
 fn a_transport_error_is_plain_text_and_not_sniffed() {
-    // edges-and-ergonomics/SR-003
     let doc = sealed_request()
         .into_body()
         .replace("Body=\"", "Body=\"AAAA");
@@ -203,7 +197,6 @@ fn a_transport_error_is_plain_text_and_not_sniffed() {
 
 #[test]
 fn every_kind_is_answered_with_its_own_status() {
-    // edges-and-ergonomics/SR-004
     let kinds = [
         RejectKind::Schema,
         RejectKind::Limits,
@@ -256,7 +249,9 @@ fn content_type_case_and_quoting_are_accepted() {
 #[test]
 fn a_rate_limit_is_answered_with_retry_after() {
     use uftp::jiff::SignedDuration;
-    let mut guard = ReplayGuard::new(SignedDuration::from_mins(15)).with_capacity(1);
+    let mut guard = ReplayGuard::new()
+        .with_max_age(SignedDuration::from_mins(15))
+        .with_capacity(1);
     let first = uftp::http::open_request(&sealed_request(), &options(), lookup).unwrap();
     guard.check(&first, now()).unwrap();
     let mut other = flex_request();
@@ -285,8 +280,7 @@ fn a_rate_limit_is_answered_with_retry_after() {
 // the endpoint behind an HTTP handler.
 #[test]
 fn an_endpoint_receives_a_request_in_one_call() {
-    use uftp::jiff::SignedDuration;
-    let mut endpoint = Endpoint::new(options(), SignedDuration::from_mins(15));
+    let mut endpoint = Endpoint::new(options());
     let mut no_length = sealed_request();
     no_length.headers_mut().remove(CONTENT_LENGTH);
     let e = endpoint
@@ -307,12 +301,11 @@ fn an_endpoint_receives_a_request_in_one_call() {
 
 #[test]
 fn lowered_limits_bound_the_request_and_the_endpoint() {
-    // decode-unverified/SR-004
     let request = sealed_request();
     let small = options().with_limits(Limits::default().with_max_bytes(request.body().len() - 1));
     let e = uftp::http::open_request(&request, &small, lookup).unwrap_err();
     assert_eq!(e.kind(), RejectKind::Limits, "{e}");
-    let mut endpoint = Endpoint::new(small, uftp::jiff::SignedDuration::from_mins(5));
+    let mut endpoint = Endpoint::new(small);
     let e = endpoint
         .receive_request(&request, now(), lookup)
         .unwrap_err();

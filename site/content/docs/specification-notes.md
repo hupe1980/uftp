@@ -27,7 +27,7 @@ The ids appear in the API documentation and in rejection rules.
 | SS-14 | Metering values: `xs:decimal` in the XSD, "Integer" in the text | Decimal |
 | SS-15 | AGRPortfolioUpdate Connection: 0…n in the text, 1…n in the XSD | At least one |
 | SS-16 | AGRPortfolioQuery's TimeZone: omitted in the text, required in the XSD | Required |
-| SS-17 | "Already Submitted" is a rejection reason for a copy that counts as submitted | Reported as a rejection with that reason |
+| SS-17 | "Already Submitted" is a rejection reason for a copy that counts as submitted | `receive` returns it as a refusal with that reason, so it is not acted on twice; the sender gets 200 and no Rejected response |
 | SS-18 | A Rejected AGRPortfolioQueryResponse cannot be XSD-valid (DSO-View is required) | Written and read without views |
 | SS-19 | A Rejected FlexSettlementResponse must still list order statuses | Every order settlement is disputed, with the reason |
 | SS-20 | FlexSettlement has no TimeZone or ISP-Duration ([#38](https://github.com/shapeshifter/shapeshifter-specification/issues/38)) | Its ISPs are read in the market's grid (`Market::check`); each Period must lie in PeriodStart…PeriodEnd |
@@ -37,6 +37,7 @@ The ids appear in the API documentation and in rejection rules.
 | SS-24 | OrderReference is optional on the settlement in the XSD, required in the PDF | Read as optional; the constructors set it; `check_against` disputes an item without one |
 | SS-25 | No sign for DeliveredFlexPower, PowerDeficiency and Penalty; the §2.6.2 example uses magnitudes | Delivered and deficiency take OrderedFlexPower's sign, Penalty is positive; see [Settling](@/docs/settling.md#signs) |
 | SS-26 | Partial activation: §2.4.4 and §3.8.5 scale the order's ISPs and price; §4.2.24 requires both copied from the offer unchanged, and the AGR "must" reject a changed list | The order copies (as Shapeshifter's validators require); the ActivationFactor scales OrderedFlexPower and Price once, at settlement; see [Settling](@/docs/settling.md#partial-activation) |
+| SS-27 | To remove a congestion point, §3.6.1 sends EndPeriod = now and calls connections unnecessary; the XSD requires at least one | At least one is written; its period may outlast the point's |
 
 Findings about the reference library (SH-01 to SH-10) are on
 [Interoperability](@/docs/interoperability.md).

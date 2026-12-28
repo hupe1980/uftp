@@ -23,7 +23,8 @@
   "downloadUrl": {{ config.extra.crate | json_encode | safe }},
   "programmingLanguage": "Rust",
   "runtimePlatform": "Rust 1.88+",
-  "license": "Apache-2.0 OR MIT",
+  "license": ["https://spdx.org/licenses/Apache-2.0.html", "https://spdx.org/licenses/MIT.html"],
+  "sameAs": [{{ config.extra.crate | json_encode | safe }}, {{ config.extra.api_docs | json_encode | safe }}],
   "isAccessibleForFree": true,
   "keywords": "UFTP, USEF Flex Trading Protocol, Shapeshifter, LF Energy, flexibility market, DSO, aggregator, congestion management, FlexRequest, FlexOffer, FlexOrder, Rust, Ed25519, libsodium"
 }
@@ -34,9 +35,11 @@
   "@type": "FAQPage",
   "mainEntity": [
     {"@type": "Question", "name": "What is uftp?", "acceptedAnswer": {"@type": "Answer", "text": "A Rust library for UFTP 3.1, the USEF Flex Trading Protocol that LF Energy maintains as Shapeshifter. It covers all 26 messages, their XML, CS1 (Ed25519) signatures and the rules a receiver applies. It is not the UDP multicast file-transfer tool of the same name."}},
-    {"@type": "Question", "name": "Is uftp compatible with Shapeshifter's reference library?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. In CI, LF Energy's Java library verifies and re-signs every message type uftp writes, and its validators judge 51 rule cases next to uftp. The remaining differences are documented bugs of the reference library."}},
+    {"@type": "Question", "name": "Is uftp compatible with Shapeshifter's reference library?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. In CI, LF Energy's Java library verifies and re-signs every message type uftp writes, and its validators judge 51 rule cases next to uftp. The remaining 14 differences are bugs or missing checks on its side, each documented."}},
     {"@type": "Question", "name": "How do I read a UFTP message I already have as XML?", "acceptedAnswer": {"@type": "Answer", "text": "Call Message::decode_unverified with the XML and DecodeOptions::default(). It applies the same limits, schema and rules as a received message, needs no keys and works without the cs1 feature. It checks no signature, so use it for archives, verified payloads and fixtures, never for bytes from a peer."}},
     {"@type": "Question", "name": "How do I create CS1 keys and the DNS record?", "acceptedAnswer": {"@type": "Answer", "text": "Run cargo run --example keygen -- <domain> <DSO|AGR|CRO>. It prints the signing and encryption secrets in libsodium's Base64 form and the _role._usef TXT record to publish."}},
+    {"@type": "Question", "name": "How does uftp handle retries and duplicate messages?", "acceptedAnswer": {"@type": "Answer", "text": "Endpoint::receive hands you each message once. A retry of an accepted message is acknowledged with HTTP 200 and no response message. The same MessageID with other content is refused as Duplicate Identifier. To keep this across restarts, store each message's receipt and load the receipts into a new ReplayGuard."}},
+    {"@type": "Question", "name": "What is the difference between UFTP and Shapeshifter?", "acceptedAnswer": {"@type": "Answer", "text": "They are the same protocol. The USEF Foundation designed UFTP, the USEF Flex Trading Protocol; LF Energy has maintained it as Shapeshifter since version 3."}},
     {"@type": "Question", "name": "Does uftp need an async runtime or a web framework?", "acceptedAnswer": {"@type": "Answer", "text": "No. It does no I/O: you bring the clock, ids, keys and the network. The http feature maps requests and responses onto the http 1.x types used by axum, hyper, reqwest and ureq."}}
   ]
 }
@@ -91,12 +94,12 @@
     </article>
     <article class="card">
       <h3>One receive call</h3>
-      <p><code>Endpoint::receive</code> verifies, decodes and checks the rules, the market, the clock, the outbox and replays, in that order.</p>
+      <p><code>Endpoint::receive</code> verifies, decodes and checks replays, the rules, the market, the clock and the outbox. A retried message reaches you once.</p>
       <a href="{{ get_url(path='@/docs/receiving.md') | safe }}#the-pipeline">The pipeline →</a>
     </article>
     <article class="card">
       <h3>Checked against the reference</h3>
-      <p>In CI, LF Energy's Java library verifies and re-signs every type uftp writes, and its 38 validators judge 51 rule cases next to uftp.</p>
+      <p>In CI, LF Energy's Java library verifies and re-signs every type uftp writes, and 37 of its validators judge 51 rule cases next to uftp.</p>
       <a href="{{ get_url(path='@/docs/interoperability.md') | safe }}">Interoperability →</a>
     </article>
     <article class="card">
@@ -122,7 +125,7 @@ let document = seal(&request.into(), Role::Dso, &dso_key)?.to_xml();   // what i
 
 // The aggregator receives it: every check, in the order the protocol needs.
 match endpoint.receive(document.as_bytes(), now, directory.lookup()) {
-    Ok(opened) => { /* offer, or answer */ }
+    Ok(opened) => { /* store it, then offer or answer */ }
     Err(e) => if let Some(answer) = e.response(new_id(), now) { /* seal and send */ },
 }
 ```
@@ -143,11 +146,15 @@ match endpoint.receive(document.as_bytes(), now, directory.lookup()) {
     <dt>What is uftp?</dt>
     <dd>A Rust library for UFTP 3.1, the USEF Flex Trading Protocol that LF Energy maintains as Shapeshifter. It covers all 26 messages, their XML, CS1 (Ed25519) signatures and the rules a receiver applies. It is not the UDP multicast file-transfer tool of the same name.</dd>
     <dt>Is uftp compatible with Shapeshifter&#x27;s reference library?</dt>
-    <dd>Yes. In CI, LF Energy&#x27;s Java library verifies and re-signs every message type uftp writes, and its validators judge 51 rule cases next to uftp. The remaining differences are documented bugs of the reference library.</dd>
+    <dd>Yes. In CI, LF Energy&#x27;s Java library verifies and re-signs every message type uftp writes, and its validators judge 51 rule cases next to uftp. The remaining 14 differences are bugs or missing checks on its side, each documented.</dd>
     <dt>How do I read a UFTP message I already have as XML?</dt>
     <dd>Call Message::decode_unverified with the XML and DecodeOptions::default(). It applies the same limits, schema and rules as a received message, needs no keys and works without the cs1 feature. It checks no signature, so use it for archives, verified payloads and fixtures, never for bytes from a peer.</dd>
     <dt>How do I create CS1 keys and the DNS record?</dt>
     <dd>Run cargo run --example keygen -- &lt;domain&gt; &lt;DSO|AGR|CRO&gt;. It prints the signing and encryption secrets in libsodium&#x27;s Base64 form and the _role._usef TXT record to publish.</dd>
+    <dt>How does uftp handle retries and duplicate messages?</dt>
+    <dd>Endpoint::receive hands you each message once. A retry of an accepted message is acknowledged with HTTP 200 and no response message. The same MessageID with other content is refused as Duplicate Identifier. To keep this across restarts, store each message&#x27;s receipt and load the receipts into a new ReplayGuard.</dd>
+    <dt>What is the difference between UFTP and Shapeshifter?</dt>
+    <dd>They are the same protocol. The USEF Foundation designed UFTP, the USEF Flex Trading Protocol; LF Energy has maintained it as Shapeshifter since version 3.</dd>
     <dt>Does uftp need an async runtime or a web framework?</dt>
     <dd>No. It does no I/O: you bring the clock, ids, keys and the network. The http feature maps requests and responses onto the http 1.x types used by axum, hyper, reqwest and ureq.</dd>
   </dl>
@@ -158,7 +165,7 @@ match endpoint.receive(document.as_bytes(), now, directory.lookup()) {
   <ul class="next">
     <li><a href="{{ get_url(path='@/docs/getting-started.md') | safe }}"><strong>Getting started</strong></a> — a signed FlexRequest, opened and answered.</li>
     <li><a href="{{ get_url(path='@/docs/what-is-uftp.md') | safe }}"><strong>What UFTP is</strong></a> — roles, messages, ISPs and the trade cycle, if the protocol is new to you.</li>
-    <li><a href="{{ get_url(path='@/docs/receiving.md') | safe }}"><strong>Receiving</strong></a> — the pipeline, HTTP, the outbox and replays.</li>
+    <li><a href="{{ get_url(path='@/docs/receiving.md') | safe }}"><strong>Receiving</strong></a> — the pipeline, HTTP, the outbox, retries and replays.</li>
     <li><a href="{{ get_url(path='@/docs/settling.md') | safe }}"><strong>Settling</strong></a> — build a FlexSettlement from your orders, and check one item by item.</li>
     <li><a href="{{ get_url(path='@/docs/interoperability.md') | safe }}"><strong>Interoperability</strong></a> — what the reference library accepts, and its known bugs.</li>
     <li><a href="{{ get_url(path='@/docs/specification-notes.md') | safe }}"><strong>Specification notes</strong></a> — where the XSDs and the text disagree, and what uftp does.</li>

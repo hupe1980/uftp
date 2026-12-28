@@ -23,7 +23,8 @@ pub struct DsoCongestionPoint {
     pub entity_address: EntityAddress,
     /// The first day it exists.
     pub start_period: Date,
-    /// The last day, if known. To remove a point, send its current day.
+    /// The last day, if known. To remove the point, send today; its connections expire with
+    /// it.
     pub end_period: Option<Date>,
     /// Whether the DSO accepts mutually exclusive offer options here.
     pub mutex_offers_supported: bool,
@@ -47,10 +48,15 @@ pub struct DsoPortfolioUpdate {
     pub congestion_points: Vec<DsoCongestionPoint>,
 }
 
-impl Wire for DsoPortfolioUpdate {
-    const NAME: &'static str = "DSOPortfolioUpdate";
-    wire_meta!(meta);
-    fn validate(&self) -> Result<(), Rejection> {
+impl DsoPortfolioUpdate {
+    /// Checks that no period ends before it starts and that each connection's lies inside
+    /// its congestion point's `[UFTP §4.2.10]`. A CRO "may choose to" check this
+    /// `[UFTP §3.6.1]`, so [`open`](crate::open) does not: a DSO removes a point by ending it
+    /// today, and its connections, which may name a later end, expire with it (SS-27).
+    ///
+    /// # Errors
+    /// `Period out of bounds`, with the point or connection as its location.
+    pub fn check_periods(&self) -> Result<(), Rejection> {
         for (i, cp) in self.congestion_points.iter().enumerate() {
             let path = format!("{}/CongestionPoint[{}]", Self::NAME, i + 1);
             check_range(cp.start_period, cp.end_period, None, &path)?;
@@ -65,6 +71,11 @@ impl Wire for DsoPortfolioUpdate {
         }
         Ok(())
     }
+}
+
+impl Wire for DsoPortfolioUpdate {
+    const NAME: &'static str = "DSOPortfolioUpdate";
+    wire_meta!(meta);
     fn read(el: &Element, _: DecodeOptions) -> Result<Self, Rejection> {
         children(el, Self::NAME, &["CongestionPoint"])?;
         require_one(el, Self::NAME, "CongestionPoint")?;

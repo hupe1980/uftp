@@ -176,7 +176,6 @@ fn a_settlement_built_from_an_order_is_accepted_against_it() {
 
 #[test]
 fn an_unsettled_order_of_the_period_rejects_the_settlement() {
-    // settle-phase/SR-002
     let one = order("ORD-1", "2026-12-01");
     let two = order("ORD-2", "2026-12-02");
     let s = settlement(vec![as_settled(&one)]);
@@ -218,7 +217,6 @@ fn a_missing_item_is_answered_with_a_rejected_response() {
 
 #[test]
 fn orders_outside_the_period_or_between_other_parties_are_not_expected() {
-    // settle-phase/SR-001
     let one = order("ORD-1", "2026-12-01");
     let january = order("ORD-2", "2027-01-01");
     let mut elsewhere = order("ORD-3", "2026-12-01");
@@ -233,7 +231,7 @@ fn orders_outside_the_period_or_between_other_parties_are_not_expected() {
 
 #[test]
 fn another_dsos_order_with_the_same_reference_is_not_matched_or_quoted() {
-    // settle-phase/SR-001: OrderReferences are chosen per DSO and collide.
+    // OrderReferences are chosen per DSO and collide.
     let mut theirs = order("ORD-1", "2026-12-01");
     theirs.header.meta = meta("other-dso.example", AGR, 6);
     theirs.price = "7777.77".parse().unwrap();
@@ -246,7 +244,7 @@ fn another_dsos_order_with_the_same_reference_is_not_matched_or_quoted() {
 
 #[test]
 fn an_order_reference_is_never_matched_against_a_message_id() {
-    // settle-phase/SR-001, SH-10
+    // SH-10
     let mut o = order("ORD-1", "2026-12-01");
     o.header.meta.message_id = id(42);
     let mut item = as_settled(&o);
@@ -296,7 +294,6 @@ fn an_all_disputed_settlement_is_still_answered_accepted() {
 
 #[test]
 fn a_partial_activation_settles_the_scaled_power_to_the_watt() {
-    // settle-phase/SR-002
     let mut o = order("ORD-1", "2026-12-01");
     o.activation_factor = "0.5".parse().unwrap();
     let check = |o: &FlexOrder, ordered: i64| {
@@ -328,7 +325,7 @@ fn a_partial_activation_settles_the_scaled_power_to_the_watt() {
 
 #[test]
 fn a_partial_activation_settles_the_scaled_price() {
-    // lean-core/SR-001, SS-26: §2.4.4 "the settlement price is set to 80% of the original".
+    // SS-26: §2.4.4 "the settlement price is set to 80% of the original".
     let mut o = order("ORD-1", "2026-12-01");
     o.activation_factor = "0.80".parse().unwrap();
     let item = o.settlement(vec![isp(69, 8, -240_000)]);
@@ -441,7 +438,7 @@ fn a_span_at_the_end_of_the_isp_range_does_not_overflow() {
 
 #[test]
 fn every_dispute_names_the_first_difference() {
-    // settle-phase/SR-002: one row per condition, pinned by snapshot.
+    // one row per condition, pinned by snapshot.
     let base = || as_settled(&order("ORD-1", "2026-12-01"));
     let mut rows: Vec<(&str, FlexOrderSettlement, Option<Currency>)> = Vec::new();
     let mut s = base();
@@ -499,7 +496,6 @@ fn the_aggregator_can_dispute_or_accept_an_item_itself() {
 
 #[test]
 fn a_reason_quoting_a_hostile_reference_stays_one_short_line() {
-    // settle-phase/SR-003
     let hostile = format!("ORD\n{}", "\u{202e}".repeat(10_000));
     let mut item = as_settled(&order("ORD-1", "2026-12-01"));
     item.order_reference = Some(hostile);
@@ -523,7 +519,6 @@ proptest! {
         ordered in any::<i64>(),
         period in 1i8..=31,
     ) {
-        // settle-phase/SR-003
         let mut item = as_settled(&order("ORD-1", "2026-12-01"));
         item.order_reference = Some(reference);
         if let Ok(p) = point.parse() { item.congestion_point = p; }
@@ -545,7 +540,7 @@ proptest! {
         scale in 0u32..=4,
         power in -10_000_000i64..10_000_000,
     ) {
-        // lean-core/SC-002: FlexOrder::settlement and check_against agree on SS-26.
+        // FlexOrder::settlement and check_against agree on SS-26.
         let mut o = order("ORD-1", "2026-12-01");
         o.activation_factor = ActivationFactor::new(rust_decimal::Decimal::new(factor, 2)).unwrap();
         o.price = Amount::new(rust_decimal::Decimal::new(price, scale)).unwrap();

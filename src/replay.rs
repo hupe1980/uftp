@@ -9,69 +9,137 @@ use crate::error::{RejectKind, Rejection};
 use crate::reason::RejectionReason;
 use crate::types::{InternetDomain, MessageUuid};
 
-/// Remembers the messages accepted within a time window and refuses replays.
+/// What is remembered of one accepted message, from [`Opened::receipt`].
 ///
-/// For each verified sender domain it keeps the MessageIDs seen together with their
-/// signature. Ed25519 is deterministic, so the same signed bytes always carry the same
-/// signature (research R5):
-/// - the same MessageID with the same signature is `Already Submitted`
-/// - the same MessageID with another signature is `Duplicate Identifier`
-/// - a TimeStamp further than the window from `now` is refused and not remembered
+/// Store it in the same transaction as the message. After a restart,
+/// [`ReplayGuard::with_receipts`] takes the stored ones back.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Receipt {
+    /// The verified sender.
+    pub sender_domain: InternetDomain,
+    /// The message's id.
+    pub message_id: MessageUuid,
+    /// The message's own TimeStamp. A receipt older than the guard's maximum age is no
+    /// longer needed.
+    pub timestamp: Timestamp,
+    /// The SHA-256 of the signed content.
+    pub digest: [u8; 32],
+}
+
+/// Remembers the accepted messages of each verified sender, and refuses replays.
+///
+/// - The same MessageID with the same content is `Already Submitted`: a retry whose first
+///   answer was lost. It counts as delivered ([`Disposition::Acknowledge`]).
+/// - The same MessageID with other content is `Duplicate Identifier`.
+/// - A TimeStamp older than the maximum age, or further ahead than the clock skew, is
+///   refused and not remembered.
+///
+/// The maximum age is how long a sender's retries are accepted: the TimeStamp is signed, so
+/// a retry carries the original one. The specification has senders retry for at least an
+/// hour, and keep a replaced key published for about a day `[UFTP App. 4 §2, §3]`.
 ///
 /// Memory is bounded per sender. A sender that fills its quota is refused with 429
 /// (temporary) and never evicts another sender's entries.
 ///
+/// [`Disposition::Acknowledge`]: crate::Disposition::Acknowledge
+///
 /// ```
 /// # use uftp::*;
 /// # use uftp::jiff::{SignedDuration, Timestamp};
-/// # fn demo(opened: &Opened, now: Timestamp) -> Result<(), Rejection> {
-/// let mut guard = ReplayGuard::new(SignedDuration::from_mins(15));
-/// if let Err(e) = guard.check(opened, now) {
-///     // e.response(id, now) is the Rejected response to send back, if any.
-///     return Err(e);
-/// }
+/// # fn demo(opened: &Opened, stored: Vec<Receipt>, now: Timestamp) -> Result<(), Rejection> {
+/// let mut guard = ReplayGuard::new()
+///     .with_max_age(SignedDuration::from_hours(48)) // 24 hours unless set
+///     .with_receipts(stored); // after a restart
+/// guard.check(opened, now)?;
 /// # Ok(()) }
 /// ```
 #[derive(Debug, Clone)]
 pub struct ReplayGuard {
-    window: SignedDuration,
+    max_age: SignedDuration,
+    max_skew: SignedDuration,
     per_sender: usize,
     senders: HashMap<InternetDomain, Seen>,
 }
 
 #[derive(Debug, Clone, Default)]
 struct Seen {
-    signatures: HashMap<MessageUuid, [u8; 64]>,
+    entries: HashMap<MessageUuid, (Timestamp, [u8; 32])>,
     /// The same entries ordered by TimeStamp, so the oldest leaves first.
     order: BTreeSet<(Timestamp, MessageUuid)>,
+}
+
+impl Seen {
+    fn insert(&mut self, id: MessageUuid, at: Timestamp, digest: [u8; 32]) {
+        if let Some((previous, _)) = self.entries.insert(id, (at, digest)) {
+            self.order.remove(&(previous, id));
+        }
+        self.order.insert((at, id));
+    }
+}
+
+impl Default for ReplayGuard {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ReplayGuard {
     /// The default number of entries remembered per sender.
     pub const DEFAULT_PER_SENDER: usize = 100_000;
+    /// The default maximum age of a message.
+    pub const DEFAULT_MAX_AGE: SignedDuration = SignedDuration::from_hours(24);
+    /// The default for how far a TimeStamp may be ahead of the receiver's clock.
+    pub const DEFAULT_MAX_SKEW: SignedDuration = SignedDuration::from_mins(5);
 
-    /// A guard that accepts TimeStamps within `window` of `now`, in either direction, and
-    /// remembers ids for as long.
+    /// An empty guard with the default limits.
     #[must_use]
-    pub fn new(window: SignedDuration) -> Self {
+    pub fn new() -> Self {
         Self {
-            window: window.abs(),
+            max_age: Self::DEFAULT_MAX_AGE,
+            max_skew: Self::DEFAULT_MAX_SKEW,
             per_sender: Self::DEFAULT_PER_SENDER,
             senders: HashMap::new(),
         }
     }
 
-    /// Sets how many entries are remembered per wrapper sender domain (at least 1).
+    /// Sets how old a message may be, and so how long it is remembered.
+    #[must_use]
+    pub fn with_max_age(mut self, max_age: SignedDuration) -> Self {
+        self.max_age = max_age.abs();
+        self
+    }
+
+    /// Sets how far ahead of `now` a TimeStamp may be, for clocks that differ.
+    #[must_use]
+    pub fn with_max_skew(mut self, max_skew: SignedDuration) -> Self {
+        self.max_skew = max_skew.abs();
+        self
+    }
+
+    /// Sets how many entries are remembered per verified sender domain (at least 1).
     #[must_use]
     pub fn with_capacity(mut self, per_sender: usize) -> Self {
         self.per_sender = per_sender.max(1);
         self
     }
 
+    /// Adds the receipts stored before a restart, all of them, even beyond the quota.
+    #[must_use]
+    pub fn with_receipts(mut self, receipts: impl IntoIterator<Item = Receipt>) -> Self {
+        for r in receipts {
+            self.senders.entry(r.sender_domain).or_default().insert(
+                r.message_id,
+                r.timestamp,
+                r.digest,
+            );
+        }
+        self
+    }
+
     /// How many entries are remembered in total.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.senders.values().map(|s| s.signatures.len()).sum()
+        self.senders.values().map(|s| s.entries.len()).sum()
     }
 
     /// Whether nothing is remembered.
@@ -80,82 +148,128 @@ impl ReplayGuard {
         self.senders.is_empty()
     }
 
-    /// Checks `opened` and remembers it if it is new and fresh.
+    /// Checks `opened` and remembers it if it is new.
     ///
     /// # Errors
     /// - [`RejectKind::Rule`] with `Already Submitted`, `Duplicate Identifier`, or a
-    ///   stale TimeStamp; [`Rejection::response`] answers it.
+    ///   TimeStamp too old or too far ahead.
     /// - [`RejectKind::RateLimited`] (429) when this sender's quota is full.
     pub fn check(&mut self, opened: &Opened, now: Timestamp) -> Result<(), Rejection> {
-        if !opened.is_fresh(now, self.window) {
-            return Err(opened.reject(Rejection::because(
+        let receipt = self.admit(opened, now)?;
+        self.remember(receipt, now)
+    }
+
+    /// Forgets a message, so that it, or a correction with its MessageID, is judged afresh.
+    /// Call it when you do not keep a message the guard accepted: storing it failed, or you
+    /// refused it for a reason of your own.
+    ///
+    /// Returns whether it was remembered. Another message with the same MessageID stays.
+    pub fn forget(&mut self, opened: &Opened) -> bool {
+        let r = opened.receipt();
+        let Some(seen) = self.senders.get_mut(&r.sender_domain) else {
+            return false;
+        };
+        if seen.entries.get(&r.message_id) != Some(&(r.timestamp, r.digest)) {
+            return false;
+        }
+        seen.entries.remove(&r.message_id);
+        seen.order.remove(&(r.timestamp, r.message_id));
+        if seen.entries.is_empty() {
+            self.senders.remove(&r.sender_domain);
+        }
+        true
+    }
+
+    /// The checks that need no quota: age, skew, and whether the id is known.
+    pub(crate) fn admit(&mut self, opened: &Opened, now: Timestamp) -> Result<Receipt, Rejection> {
+        let age = now.duration_since(opened.timestamp());
+        let refuse = |why: String| {
+            Err(opened.reject(Rejection::because(
                 RejectionReason::Other("TimeStamp outside the accepted window".into()),
-                format!(
-                    "The message is stamped {}; this endpoint accepts messages stamped within {:#} of {now}.",
-                    opened.timestamp(),
-                    self.window
-                ),
-            )));
+                why,
+            )))
+        };
+        if age > self.max_age {
+            return refuse(format!(
+                "The message is stamped {}, over {:#} before {now}.",
+                opened.timestamp(),
+                self.max_age
+            ));
+        }
+        if -age > self.max_skew {
+            return refuse(format!(
+                "The message is stamped {}, over {:#} ahead of {now}: the clocks differ.",
+                opened.timestamp(),
+                self.max_skew
+            ));
         }
         self.evict(now);
-        let seen = self
+        let receipt = opened.receipt();
+        let id = receipt.message_id;
+        let known = self
             .senders
-            .entry(opened.sender_domain().clone())
-            .or_default();
-        let id = opened.message_id();
-        if let Some(previous) = seen.signatures.get(&id) {
-            let (reason, sentence) = if previous == opened.signature() {
-                (
-                    RejectionReason::AlreadySubmitted,
-                    format!("Message {id} was already received; this copy is identical."),
-                )
-            } else {
-                (
-                    RejectionReason::DuplicateIdentifier,
-                    format!("Message {id} was already received with other content."),
-                )
-            };
-            return Err(opened.reject(Rejection::because(reason, sentence)));
-        }
-        if seen.signatures.len() >= self.per_sender {
+            .get(&receipt.sender_domain)
+            .and_then(|s| s.entries.get(&id));
+        let (reason, sentence) = match known {
+            None => return Ok(receipt),
+            Some((_, digest)) if *digest == receipt.digest => (
+                RejectionReason::AlreadySubmitted,
+                format!("Message {id} was already received; this copy is identical."),
+            ),
+            Some(_) => (
+                RejectionReason::DuplicateIdentifier,
+                format!("Message {id} was already received with other content."),
+            ),
+        };
+        Err(opened.reject(Rejection::because(reason, sentence)))
+    }
+
+    /// Remembers an admitted message, within its sender's quota.
+    pub(crate) fn remember(&mut self, receipt: Receipt, now: Timestamp) -> Result<(), Rejection> {
+        if let Some(seen) = self.senders.get(&receipt.sender_domain)
+            && seen.entries.len() >= self.per_sender
+        {
             let oldest = seen.order.first().map_or(now, |&(t, _)| t);
             let retry_after = oldest
-                .checked_add(self.window)
-                .map_or(self.window, |free| free.duration_since(now));
+                .checked_add(self.max_age)
+                .map_or(self.max_age, |free| free.duration_since(now));
             return Err(Rejection::new(
                 RejectKind::RateLimited,
                 "[UFTP App. 4 §4] 429 Too Many Requests",
                 format!(
-                    "{} has reached this endpoint's limit of {} remembered {}; retry when older ones leave the {:#} window.",
-                    opened.sender_domain(),
+                    "{} has reached this endpoint's limit of {} remembered {}; retry when older ones are {:#} old.",
+                    receipt.sender_domain,
                     self.per_sender,
                     if self.per_sender == 1 {
                         "message"
                     } else {
                         "messages"
                     },
-                    self.window
+                    self.max_age
                 ),
-            ).with_retry_after(retry_after));
+            )
+            .with_retry_after(retry_after));
         }
-        seen.signatures.insert(id, *opened.signature());
-        seen.order.insert((opened.timestamp(), id));
+        self.senders
+            .entry(receipt.sender_domain)
+            .or_default()
+            .insert(receipt.message_id, receipt.timestamp, receipt.digest);
         Ok(())
     }
 
-    /// Drops entries whose own TimeStamp left the window, whatever order they arrived in:
-    /// a replay of them is refused as stale anyway.
+    /// Drops entries older than the maximum age, whatever order they arrived in: a replay
+    /// of them is refused as too old anyway.
     fn evict(&mut self, now: Timestamp) {
-        let window = self.window;
+        let max_age = self.max_age;
         self.senders.retain(|_, seen| {
             while let Some(&(t, id)) = seen.order.first() {
-                if now.duration_since(t) <= window {
+                if now.duration_since(t) <= max_age {
                     break;
                 }
                 seen.order.pop_first();
-                seen.signatures.remove(&id);
+                seen.entries.remove(&id);
             }
-            !seen.signatures.is_empty()
+            !seen.entries.is_empty()
         });
     }
 }

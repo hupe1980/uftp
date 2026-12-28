@@ -67,7 +67,7 @@ fn either_key_of_a_rollover_verifies() {
         })
         .unwrap();
     }
-    // complete-protocol/SR-009: never more than two.
+    // never more than two.
     assert!(
         p.with_next_key(keys_of(&SigningKey::from_seed(&[43; 32])))
             .is_err()
@@ -107,7 +107,6 @@ fn dns_names() {
 
 #[test]
 fn txt_keys_are_parsed_strictly() {
-    // complete-protocol/SR-009
     let a = keys_of(&dso_key()).to_string();
     let b = keys_of(&agr_key()).to_string();
     assert_eq!(dns::parse_keys_txt(&a).unwrap().len(), 1);
@@ -126,7 +125,6 @@ fn txt_keys_are_parsed_strictly() {
 
 #[test]
 fn request_headers_are_checked_before_the_body() {
-    // complete-protocol/SR-007
     let limits = Limits::default();
     transport::check_request(Some(transport::CONTENT_TYPE), Some(1000), &limits).unwrap();
     transport::check_request(Some("text/xml"), Some(1000), &limits).unwrap();

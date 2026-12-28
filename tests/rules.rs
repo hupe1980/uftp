@@ -153,11 +153,11 @@ fn an_offer_must_touch_a_requested_isp() {
         )
     };
     assert_eq!(
-        reason(make(IspSpan::new(77, 1).unwrap()).check_against(&req)).0,
+        reason(make(IspSpan::new(77, 1).unwrap()).check_against(&req, now())).0,
         Some(R::RequestMismatch)
     );
     make(IspSpan::new(76, 2).unwrap())
-        .check_against(&req)
+        .check_against(&req, now())
         .unwrap();
 }
 
@@ -177,41 +177,49 @@ fn an_order_must_copy_its_option() {
         o.order(Some("A"), ActivationFactor::FULL, id(5), now(), "ORD-1")
             .unwrap()
     };
-    order().check_against(&o).unwrap();
+    order().check_against(&o, now()).unwrap();
 
     let mut spans = order();
     spans.isps[0].span = IspSpan::new(69, 4).unwrap();
-    assert_eq!(reason(spans.check_against(&o)).0, Some(R::IspMismatch));
+    assert_eq!(
+        reason(spans.check_against(&o, now())).0,
+        Some(R::IspMismatch)
+    );
 
     let mut power = order();
     power.isps[0].power = -400_000;
-    assert_eq!(reason(power.check_against(&o)).0, Some(R::PowerMismatch));
+    assert_eq!(
+        reason(power.check_against(&o, now())).0,
+        Some(R::PowerMismatch)
+    );
 
     let mut price = order();
     price.price = "170".parse().unwrap();
     assert_eq!(
-        reason(price.check_against(&o)),
+        reason(price.check_against(&o, now())),
         (Some(R::PriceMismatch), Some("FlexOrder/@Price".into()))
     );
     // The same amount at another scale is the same price.
     let mut scale = order();
     scale.price = "180".parse().unwrap();
-    scale.check_against(&o).unwrap();
+    scale.check_against(&o, now()).unwrap();
 }
 
 // --- Portfolios -----------------------------------------------------------------
 
 #[test]
-fn portfolio_periods_must_be_ordered_and_nested() {
+fn check_periods_wants_portfolio_periods_ordered_and_nested() {
     let mut a = agr_portfolio_update();
     a.connections[0].end_period = Some(date("2020-01-01"));
-    let e = Message::from(a).validate().unwrap_err();
+    let e = a.check_periods().unwrap_err();
     assert_eq!(e.reason(), Some(&R::PeriodOutOfBounds), "{e}");
+    // The CRO decides (§3.6.1): the message itself is valid.
+    Message::from(a).validate().unwrap();
 
     let mut d = dso_portfolio_update();
     d.congestion_points[0].end_period = Some(date("2020-01-01"));
     assert_eq!(
-        Message::from(d).validate().unwrap_err().reason(),
+        d.check_periods().unwrap_err().reason(),
         Some(&R::PeriodOutOfBounds)
     );
 
@@ -219,25 +227,42 @@ fn portfolio_periods_must_be_ordered_and_nested() {
     let cp = &mut outside.congestion_points[0];
     cp.end_period = Some(date("2027-12-31"));
     cp.connections[0].end_period = Some(date("2028-06-30"));
-    let e = Message::from(outside).validate().unwrap_err();
+    let e = outside.check_periods().unwrap_err();
     assert_eq!(e.reason(), Some(&R::PeriodOutOfBounds));
     assert!(e.location().unwrap().ends_with("Connection[1]"), "{e:?}");
 
     let mut early = dso_portfolio_update();
     early.congestion_points[0].connections[0].start_period = date("2026-11-30");
     assert_eq!(
-        Message::from(early).validate().unwrap_err().reason(),
+        early.check_periods().unwrap_err().reason(),
         Some(&R::PeriodOutOfBounds)
     );
 
-    Message::from(dso_portfolio_update()).validate().unwrap();
+    dso_portfolio_update().check_periods().unwrap();
+    agr_portfolio_update().check_periods().unwrap();
+}
+
+#[test]
+fn a_congestion_point_is_removed_by_ending_it_today() {
+    // §3.6.1: EndPeriod is the current time; the connections expire with the point.
+    let mut m = dso_portfolio_update();
+    m.congestion_points[0].start_period = date("2026-01-01");
+    m.congestion_points[0].end_period = Some(date("2026-11-30"));
+    assert_eq!(m.congestion_points[0].connections[0].end_period, None);
+    let m = Message::from(m);
+    let xml = m.encode().unwrap();
+    assert!(xsd_valid(&xml));
+    assert_eq!(
+        Message::decode_unverified(&xml, DecodeOptions::default()).unwrap(),
+        m
+    );
 }
 
 // --- check_time (§3.5) ------------------------------------------------------------------
 
 #[test]
 fn a_flex_message_for_a_day_that_is_over_is_out_of_bounds() {
-    // shapeshifter-conformance/SR-003. 2026-12-01 in Amsterdam ends at 2026-12-01T23:00:00Z. A FlexOrder has no
+    // 2026-12-01 in Amsterdam ends at 2026-12-01T23:00:00Z. A FlexOrder has no
     // ExpirationDateTime, so only the Period rule applies.
     let m = Message::from(flex_order());
     m.check_time(at("2026-11-30T12:00:00Z")).unwrap();
@@ -249,7 +274,7 @@ fn a_flex_message_for_a_day_that_is_over_is_out_of_bounds() {
 
 #[test]
 fn an_expired_request_or_offer_is_out_of_bounds() {
-    // shapeshifter-conformance/SR-003: the offer expires at 16:00Z.
+    // the offer expires at 16:00Z.
     let o = Message::from(flex_offer());
     let expiry = match &o {
         Message::FlexOffer(x) => x.expiration,

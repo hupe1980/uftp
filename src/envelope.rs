@@ -18,13 +18,15 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
+use sha2::{Digest as _, Sha256};
 
 use crate::cs1::{PublicKeys, SigningKey};
 use crate::directory::{IntoKeys, KeyLookupError};
 use crate::error::{RejectKind, Rejection};
 use crate::msg::{DecodeOptions, Message, Reply, decode_payload};
 use crate::reason::RejectionReason;
+use crate::replay::Receipt;
 use crate::types::{InternetDomain, MessageUuid, Role};
 use crate::xml::attrs::{Attrs, children};
 use crate::xml::reader::{self, Limits};
@@ -175,7 +177,6 @@ pub struct Opened {
     sender_role: Role,
     responder: InternetDomain,
     sealed: Vec<u8>,
-    signature: [u8; 64],
 }
 
 impl Opened {
@@ -209,12 +210,17 @@ impl Opened {
         &self.sealed
     }
 
-    /// The 64-byte Ed25519 signature. Ed25519 is deterministic, so two deliveries of the
-    /// same signed bytes carry the same signature: [`ReplayGuard`](crate::ReplayGuard)
-    /// uses it as the content fingerprint.
+    /// What a [`ReplayGuard`](crate::ReplayGuard) remembers of this message: store it with
+    /// the message, and give it back after a restart.
     #[must_use]
-    pub fn signature(&self) -> &[u8; 64] {
-        &self.signature
+    pub fn receipt(&self) -> Receipt {
+        Receipt {
+            sender_domain: self.sender_domain.clone(),
+            message_id: self.message_id(),
+            timestamp: self.timestamp(),
+            // `open` refused anything shorter than a signature.
+            digest: Sha256::digest(&self.sealed[64..]).into(),
+        }
     }
 
     /// The message id.
@@ -233,13 +239,6 @@ impl Opened {
     #[must_use]
     pub fn timestamp(&self) -> Timestamp {
         self.message.meta().timestamp
-    }
-
-    /// Whether the timestamp lies within `max_skew` of `now`, in either direction. For a
-    /// complete replay defence use [`ReplayGuard`](crate::ReplayGuard).
-    #[must_use]
-    pub fn is_fresh(&self, now: Timestamp, max_skew: SignedDuration) -> bool {
-        now.duration_since(self.timestamp()).abs() <= max_skew.abs()
     }
 
     /// The response to this message (see [`Message::reply`]), addressed to the verified
@@ -295,8 +294,6 @@ where
         return Err(key_lookup_failed(&wrapper, "the lookup returned no key"));
     }
     let plaintext = verify_any(&keys, &wrapper.body)?;
-    let mut signature = [0; 64];
-    signature.copy_from_slice(&wrapper.body[..64]); // verify_any refused anything shorter
     let message = decode_payload(plaintext, options.decode)?;
 
     let inner_recipient = &message.meta().recipient_domain;
@@ -312,7 +309,6 @@ where
         sender_role: wrapper.sender_role,
         responder,
         sealed: wrapper.body,
-        signature,
     };
     let message = &opened.message;
     let checks = || -> Result<(), Rejection> {

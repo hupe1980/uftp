@@ -1,6 +1,6 @@
 +++
 title = "Rejections"
-description = "Every refusal in uftp: the 38 rejection reasons of UFTP §3.5 and the use cases, where each is defined, and refusal texts that are safe to log and send back."
+description = "Every refusal in uftp: the 38 rejection reasons of UFTP §3.5 and the use cases, where each is defined, and refusal texts that are safe to log and send."
 weight = 70
 +++
 

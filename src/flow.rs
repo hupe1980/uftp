@@ -179,19 +179,28 @@ impl FlexOffer {
     /// The option named `reference`, or the only one when `reference` is `None`.
     ///
     /// # Errors
-    /// `Unknown reference OptionReference` if there is no such option, or `None` was given
-    /// for an offer with several.
+    /// `Unknown reference OptionReference` if there is no such option, if several share the
+    /// name, or if `None` was given for an offer with several.
     pub fn option(&self, reference: Option<&str>) -> Result<&OfferOption, Rejection> {
-        match reference {
-            Some(r) => self.options.iter().find(|o| o.option_reference == r),
-            None if self.options.len() == 1 => self.options.first(),
-            None => None,
-        }
-        .ok_or_else(|| {
+        let mut named = self
+            .options
+            .iter()
+            .filter(|o| reference.is_none_or(|r| o.option_reference == r));
+        let (first, second) = (named.next(), named.next());
+        first.filter(|_| second.is_none()).ok_or_else(|| {
             Rejection::because(
                 R::UnknownReference("OptionReference"),
                 match reference {
-                    Some(r) => format!("Offer {} has no option {r}.", self.header.meta.message_id),
+                    Some(r) if second.is_some() => format!(
+                        "Offer {} has several options {}; the order is ambiguous.",
+                        self.header.meta.message_id,
+                        crate::error::quote(r)
+                    ),
+                    Some(r) => format!(
+                        "Offer {} has no option {}.",
+                        self.header.meta.message_id,
+                        crate::error::quote(r)
+                    ),
                     None => format!(
                         "Offer {} has {} options; the order must name one.",
                         self.header.meta.message_id,
@@ -205,12 +214,12 @@ impl FlexOffer {
 
     /// Checks this offer against the FlexRequest it names `[UFTP §4.2.20]`: the reference, the
     /// parties, period, congestion point, ISP duration and time zone, that the request had
-    /// not expired when the offer was made, and that the offer does not expire before it
-    /// is made.
+    /// not expired at `now`, when the offer was received, and that the offer does not
+    /// expire before it is made.
     ///
     /// # Errors
     /// On the first mismatch, with its `[UFTP §3.5]` reason.
-    pub fn check_against(&self, request: &FlexRequest) -> Result<(), Rejection> {
+    pub fn check_against(&self, request: &FlexRequest, now: Timestamp) -> Result<(), Rejection> {
         let path = "FlexOffer";
         if self.flex_request_message_id != Some(request.header.meta.message_id) {
             return Err(unknown(
@@ -227,13 +236,8 @@ impl FlexOffer {
             path,
         )?;
         same_day(&self.header, &request.header, path)?;
-        if self.header.meta.timestamp > request.expiration {
-            return Err(expired(
-                "FlexRequest",
-                request.expiration,
-                self.header.meta.timestamp,
-                path,
-            ));
+        if now > request.expiration {
+            return Err(expired("FlexRequest", request.expiration, now, path));
         }
         if self.expiration <= self.header.meta.timestamp {
             return Err(Rejection::because(
@@ -271,7 +275,8 @@ impl FlexOffer {
 impl FlexOrder {
     /// Checks this order against the FlexOffer it names `[UFTP §4.2.24]`: the reference, the
     /// parties, period, congestion point, ISP duration, time zone and currency; that the
-    /// offer had not expired when the order was made; that the option exists, its ISP list
+    /// offer had not expired at `now`, when the order was received (the order's own TimeStamp
+    /// is the sender's choice); that the option exists, its ISP list
     /// is copied unchanged and the activation factor is at least the option's minimum.
     ///
     /// Whether the offer was revoked is your state: reject with
@@ -279,7 +284,7 @@ impl FlexOrder {
     ///
     /// # Errors
     /// On the first mismatch, with its `[UFTP §3.5]` reason.
-    pub fn check_against(&self, offer: &FlexOffer) -> Result<(), Rejection> {
+    pub fn check_against(&self, offer: &FlexOffer, now: Timestamp) -> Result<(), Rejection> {
         let path = "FlexOrder";
         if self.flex_offer_message_id != Some(offer.header.meta.message_id) {
             return Err(unknown(
@@ -307,13 +312,8 @@ impl FlexOrder {
             )
             .at(format!("{path}/@Currency")));
         }
-        if self.header.meta.timestamp > offer.expiration {
-            return Err(expired(
-                "FlexOffer",
-                offer.expiration,
-                self.header.meta.timestamp,
-                path,
-            ));
+        if now > offer.expiration {
+            return Err(expired("FlexOffer", offer.expiration, now, path));
         }
         let option = offer.option(self.option_reference.as_deref())?;
         let spans = |isps: &[crate::PowerIsp]| isps.iter().map(|i| i.span).collect::<Vec<_>>();
@@ -353,11 +353,11 @@ impl FlexOrder {
 
 impl FlexOfferRevocation {
     /// Checks this revocation against the FlexOffer it names: the reference, the parties,
-    /// and that the offer had not expired already.
+    /// and that the offer had not expired at `now`, when the revocation was received.
     ///
     /// # Errors
     /// On the first mismatch, with its `[UFTP §3.5]` reason.
-    pub fn check_against(&self, offer: &FlexOffer) -> Result<(), Rejection> {
+    pub fn check_against(&self, offer: &FlexOffer, now: Timestamp) -> Result<(), Rejection> {
         let path = "FlexOfferRevocation";
         if self.flex_offer_message_id != offer.header.meta.message_id {
             return Err(unknown(
@@ -377,13 +377,8 @@ impl FlexOfferRevocation {
             )
             .at(path));
         }
-        if self.meta.timestamp > offer.expiration {
-            return Err(expired(
-                "FlexOffer",
-                offer.expiration,
-                self.meta.timestamp,
-                path,
-            ));
+        if now > offer.expiration {
+            return Err(expired("FlexOffer", offer.expiration, now, path));
         }
         Ok(())
     }
@@ -625,10 +620,10 @@ fn same_day(a: &FlexHeader, b: &FlexHeader, path: &str) -> Result<(), Rejection>
     Ok(())
 }
 
-fn expired(what: &str, expiration: Timestamp, at: Timestamp, path: &str) -> Rejection {
+fn expired(what: &str, expiration: Timestamp, now: Timestamp, path: &str) -> Rejection {
     Rejection::because(
         R::ReferenceMessageExpired,
-        format!("The {what} expired at {expiration}, before this message was made at {at}."),
+        format!("The {what} expired at {expiration}, before {now}."),
     )
     .at(path.to_owned())
 }

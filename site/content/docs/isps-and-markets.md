@@ -19,6 +19,8 @@ assert_eq!(grid.isp_at(start), Some(93));
 Every message with ISPs is checked against its grid. An ISP addressed twice is *ISP conflict*,
 and one past the end of the day is *ISPs out of bounds*.
 
+An ISP length is read in any `xs:duration` form of whole minutes: `PT15M`, `PT900S`, `PT1H`.
+
 The UFTP schema allows only the time-zone areas Africa, America, Australia, Europe and
 Pacific, so `Asia/Tokyo` is refused.
 

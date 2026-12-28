@@ -1,6 +1,6 @@
 +++
 title = "What UFTP is"
-description = "The USEF Flex Trading Protocol in ten minutes: DSOs, aggregators and the CRO, congestion points, ISPs, the request–offer–order–settlement cycle, signing and transport."
+description = "The USEF Flex Trading Protocol (UFTP, Shapeshifter) in ten minutes: DSOs, aggregators, congestion points, ISPs, the trade cycle, signing and transport."
 weight = 20
 +++
 

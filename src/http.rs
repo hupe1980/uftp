@@ -161,9 +161,12 @@ impl Endpoint {
 }
 
 /// The HTTP answer to a received request `[UFTP App. 4 §4]`:
-/// - an opened message, and a rejection whose [`Disposition`] is `Respond`: 200 with an
-///   empty body. The Rejected response is a message of its own, sent later
-///   ([`Rejection::response`]).
+/// - an opened message, and a rejection whose [`Disposition`] is `Respond` or
+///   `Acknowledge`: 200 with an empty body. The Rejected response is a message of its own,
+///   sent later ([`Rejection::response`]).
+///
+/// When the application fails to store an opened message, call
+/// [`Endpoint::forget`] and answer 503 instead, so the sender retries.
 /// - every other rejection: its status, `text/plain; charset=utf-8`, `nosniff`, and its
 ///   one-sentence explanation as the body.
 ///

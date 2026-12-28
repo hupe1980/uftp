@@ -62,13 +62,12 @@ fn an_offer_built_from_a_request_copies_what_it_must() {
     );
     assert_eq!(o.flex_request_message_id, Some(req.header.meta.message_id));
     assert_eq!(o.unsolicited, Some(false));
-    o.check_against(&req).unwrap();
+    o.check_against(&req, now()).unwrap();
     xsd_valid(&Message::from(o).encode().unwrap());
 }
 
 #[test]
 fn an_order_copies_the_option_unchanged() {
-    // complete-protocol/SR-008
     let o = offer();
     let order = order_b("0.5").unwrap();
     assert_eq!(order.isps, o.options[1].isps);
@@ -76,30 +75,28 @@ fn an_order_copies_the_option_unchanged() {
     assert_eq!(order.flex_offer_message_id, Some(o.header.meta.message_id));
     assert_eq!(order.price, o.options[1].price);
     assert_eq!(order.header.meta.sender_domain.as_str(), DSO);
-    order.check_against(&o).unwrap();
+    order.check_against(&o, now()).unwrap();
     xsd_valid(&Message::from(order).encode().unwrap());
 }
 
 #[test]
 fn an_activation_factor_below_the_minimum_is_refused() {
-    // complete-protocol/SR-008
     let e = order_b("0.4").unwrap_err();
     assert!(e.message().contains("MinActivationFactor"), "{e}");
     let mut order = order_b("0.5").unwrap();
     order.activation_factor = "0.4".parse().unwrap();
-    assert!(order.check_against(&offer()).is_err());
+    assert!(order.check_against(&offer(), now()).is_err());
 }
 
 #[test]
 fn every_mismatch_has_its_reason() {
-    // complete-protocol/SR-008
     use RejectionReason as R;
     let o = offer();
     let reason = |f: &dyn Fn(&mut FlexOrder)| {
         let mut order = order_b("0.5").unwrap();
         f(&mut order);
         order
-            .check_against(&o)
+            .check_against(&o, now())
             .unwrap_err()
             .reason()
             .cloned()
@@ -109,10 +106,6 @@ fn every_mismatch_has_its_reason() {
         reason(&|x| x.isps[0].power = -1),
         R::PowerMismatch,
         "ISP list copied unchanged"
-    );
-    assert_eq!(
-        reason(&|x| x.header.meta.timestamp = at("2026-11-30T16:00:01Z")),
-        R::ReferenceMessageExpired
     );
     assert_eq!(
         reason(&|x| x.header.period = "2026-12-02".parse().unwrap()),
@@ -167,23 +160,26 @@ fn an_offer_with_several_options_needs_a_named_one() {
 fn offers_are_checked_against_their_request() {
     use RejectionReason as R;
     let req = flex_request();
+    // Received after the request expired: the offer's own TimeStamp (12:00) does not save it.
     let mut late = offer();
-    late.header.meta.timestamp = at("2026-11-30T18:00:01Z");
     late.expiration = at("2026-11-30T19:00:00Z");
+    late.check_against(&req, now()).unwrap();
     assert_eq!(
-        late.check_against(&req).unwrap_err().reason(),
+        late.check_against(&req, at("2026-11-30T18:00:01Z"))
+            .unwrap_err()
+            .reason(),
         Some(&R::ReferenceMessageExpired)
     );
     let mut backwards = offer();
     backwards.expiration = at("2026-11-30T12:00:00Z");
     assert_eq!(
-        backwards.check_against(&req).unwrap_err().reason(),
+        backwards.check_against(&req, now()).unwrap_err().reason(),
         Some(&R::ExpirationOutOfBounds)
     );
     let mut wrong = offer();
     wrong.flex_request_message_id = Some(id(42));
     assert_eq!(
-        wrong.check_against(&req).unwrap_err().reason(),
+        wrong.check_against(&req, now()).unwrap_err().reason(),
         Some(&R::UnknownReference("FlexRequestMessageID"))
     );
 }
@@ -201,21 +197,20 @@ fn revocations_are_checked_against_their_offer() {
         .in_conversation(id(1)),
         flex_offer_message_id: o.header.meta.message_id,
     };
-    rv.check_against(&o).unwrap();
-    let mut late = rv.clone();
-    late.meta.timestamp = at("2026-11-30T17:00:00Z");
+    rv.check_against(&o, now()).unwrap();
     assert_eq!(
-        late.check_against(&o).unwrap_err().reason(),
+        rv.check_against(&o, at("2026-11-30T17:00:00Z"))
+            .unwrap_err()
+            .reason(),
         Some(&RejectionReason::ReferenceMessageExpired)
     );
     let mut foreign = rv;
     foreign.meta.sender_domain = "other.example".parse().unwrap();
-    assert!(foreign.check_against(&o).is_err());
+    assert!(foreign.check_against(&o, now()).is_err());
 }
 
 #[test]
 fn market_checks_isp_duration_and_utc_offset() {
-    // complete-protocol/SR-010
     let market = Market {
         isp_duration: IspDuration::PT15M,
         time_zone: "Europe/Amsterdam".parse().unwrap(),
@@ -253,20 +248,21 @@ fn market_checks_isp_duration_and_utc_offset() {
 fn expiration_instants_are_inclusive() {
     let req = flex_request();
     let mut on_time = offer();
-    on_time.header.meta.timestamp = req.expiration;
     on_time.expiration = at("2026-11-30T19:00:00Z");
-    on_time.check_against(&req).unwrap();
+    on_time.check_against(&req, req.expiration).unwrap();
 
     let o = offer();
-    let mut order = order_b("1").unwrap();
-    order.header.meta.timestamp = o.expiration;
-    order.check_against(&o).unwrap();
-    order.header.meta.timestamp = o
+    let order = order_b("1").unwrap();
+    order.check_against(&o, o.expiration).unwrap();
+    // §3.5 Reference message expired: a second later it is too late, although the order's
+    // own TimeStamp lies before the expiry.
+    let late = o
         .expiration
         .checked_add(uftp::jiff::SignedDuration::from_secs(1))
         .unwrap();
+    assert!(order.header.meta.timestamp < o.expiration);
     assert_eq!(
-        order.check_against(&o).unwrap_err().reason(),
+        order.check_against(&o, late).unwrap_err().reason(),
         Some(&RejectionReason::ReferenceMessageExpired)
     );
 
@@ -280,7 +276,22 @@ fn expiration_instants_are_inclusive() {
         .in_conversation(id(1)),
         flex_offer_message_id: o.header.meta.message_id,
     };
-    rv.check_against(&o).unwrap();
+    rv.check_against(&o, o.expiration).unwrap();
+}
+
+#[test]
+fn an_option_reference_must_name_one_option() {
+    let mut o = offer();
+    o.options = vec![o.options[0].clone(), o.options[0].clone()];
+    let name = o.options[0].option_reference.clone();
+    let e = o.option(Some(&name)).unwrap_err();
+    assert_eq!(
+        e.reason(),
+        Some(&RejectionReason::UnknownReference("OptionReference"))
+    );
+    assert!(e.message().contains("ambiguous"), "{e}");
+    o.options[1].option_reference = "other".into();
+    o.option(Some(&name)).unwrap();
 }
 
 // Market::check reads the zone and ISP length of every type that
@@ -361,7 +372,7 @@ fn an_unsolicited_offer_needs_no_request() {
     m.validate().unwrap();
     assert!(xsd_valid(&m.encode().unwrap()));
     // It names no request, so it answers none.
-    assert!(o.check_against(&flex_request()).is_err());
+    assert!(o.check_against(&flex_request(), now()).is_err());
 }
 
 #[test]
@@ -388,7 +399,7 @@ fn a_direct_order_needs_no_offer() {
     let m = Message::from(o.clone());
     m.validate().unwrap();
     assert!(xsd_valid(&m.encode().unwrap()));
-    assert!(o.check_against(&offer()).is_err());
+    assert!(o.check_against(&offer(), now()).is_err());
     // Under a bilateral contract, the ContractID is the DSO's to set; settling copies it.
     let mut o = o;
     o.contract_id = Some("C-1".into());
@@ -407,11 +418,14 @@ fn a_revocation_built_from_its_offer_passes_its_check() {
         (r.meta.message_id, r.meta.timestamp),
         (id(9), at("2026-11-30T13:00:00Z"))
     );
-    r.check_against(&offer).unwrap();
+    r.check_against(&offer, now()).unwrap();
     assert!(xsd_valid(&Message::from(r).encode().unwrap()));
-    // After the offer expired, the same call builds a revocation the check refuses.
-    let late = offer.revoke(id(10), at("2026-11-30T16:00:01Z"));
-    assert!(late.check_against(&offer).is_err());
+    // Received after the offer expired, the check refuses it.
+    let late = offer.revoke(id(10), at("2026-11-30T15:59:59Z"));
+    assert!(
+        late.check_against(&offer, at("2026-11-30T16:00:01Z"))
+            .is_err()
+    );
 }
 
 proptest! {
@@ -425,7 +439,6 @@ proptest! {
         cents in -100_000_000i64..100_000_000,
         minutes in 0i64..240,
     ) {
-        // lean-core/SC-003
         let duration = len.min(97 - start);
         let isps = vec![PowerIsp { span: span(start, duration), power }];
         let price = Amount::new(rust_decimal::Decimal::new(cents, 2)).unwrap();
@@ -439,7 +452,7 @@ proptest! {
             header(DSO, AGR, 5, "2026-12-01"), isps, price, Currency::EUR, "ORD-1",
         );
         let revocation = offer.revoke(id(9), at("2026-11-30T12:00:00Z") + uftp::jiff::SignedDuration::from_mins(minutes));
-        prop_assert!(revocation.check_against(&offer).is_ok());
+        prop_assert!(revocation.check_against(&offer, now()).is_ok());
         for m in [Message::from(offer), order.into(), revocation.into()] {
             let xml = m.encode().unwrap();
             prop_assert!(xsd_valid(&xml), "{}", xml);

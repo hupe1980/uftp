@@ -38,7 +38,6 @@ fn agr_options() -> OpenOptions {
 
 #[test]
 fn isp_conflict_is_answered_with_a_rejected_response() {
-    // complete-protocol/SR-001
     let inner = flex_request().header.meta;
     assert!(Message::from(conflicting_request()).validate().is_err());
     let doc = seal_raw(&with_conflict(&flex_request()), DSO, "DSO");
@@ -52,7 +51,7 @@ fn isp_conflict_is_answered_with_a_rejected_response() {
     assert_eq!(r.header().result(), AcceptedRejected::Rejected);
     let reason = r.header().rejection_reason().unwrap();
     assert!(reason.starts_with("ISP conflict: "), "{reason}");
-    assert!(!reason.contains('['), "SR-011: no rule reference: {reason}");
+    assert!(!reason.contains('['), "no rule reference: {reason}");
     assert_eq!(r.flex_request_message_id(), inner.message_id);
     assert_eq!(r.header().meta().conversation_id, inner.conversation_id);
     assert_eq!(r.header().meta().recipient_domain.as_str(), DSO);
@@ -63,7 +62,6 @@ fn isp_conflict_is_answered_with_a_rejected_response() {
 
 #[test]
 fn sender_mismatch_answers_the_verified_sender_only() {
-    // complete-protocol/SR-001
     let mut req = flex_request();
     req.header.meta.sender_domain = "other.example".parse().unwrap();
     let doc = seal_raw(&Message::from(req).encode().unwrap(), DSO, "DSO");
@@ -76,7 +74,6 @@ fn sender_mismatch_answers_the_verified_sender_only() {
 
 #[test]
 fn unknown_recipient_is_answered_from_a_served_domain() {
-    // complete-protocol/SR-001
     let mut req = flex_request();
     req.header.meta.recipient_domain = "third.example".parse().unwrap();
     let doc = seal(&req.into(), Role::Dso, &dso_key()).unwrap().to_xml();
@@ -89,7 +86,7 @@ fn unknown_recipient_is_answered_from_a_served_domain() {
 
 #[test]
 fn a_shared_endpoint_answers_from_the_addressed_domain() {
-    // complete-protocol/SR-001: Figure 4-5, one endpoint for several domains.
+    // Figure 4-5, one endpoint for several domains.
     let opts = agr_options().also_for("agr2.example".parse().unwrap());
     let mut req = flex_request();
     req.header.meta.recipient_domain = "agr2.example".parse().unwrap();
@@ -108,7 +105,6 @@ proptest! {
 
     #[test]
     fn bounce_recipient_is_always_the_wrapper_sender(inner_sender in domain(), inner_recipient in domain(), conflict in any::<bool>()) {
-        // complete-protocol/SR-001 (property)
         let mut req = flex_request();
         req.header.meta.sender_domain = inner_sender.parse().unwrap();
         req.header.meta.recipient_domain = inner_recipient.parse().unwrap();
@@ -128,11 +124,10 @@ proptest! {
     }
 }
 
-// --- SR-002: no response before trust ----------------------------------------------------
+// --- no response before trust ----------------------------------------------------
 
 #[test]
 fn transport_errors_produce_no_response() {
-    // complete-protocol/SR-002
     let good = seal(&flex_request().into(), Role::Dso, &dso_key()).unwrap();
     let mut tampered = good.clone();
     let last = tampered.body.len() - 3;
@@ -154,7 +149,7 @@ fn transport_errors_produce_no_response() {
 
 #[test]
 fn a_schema_error_wins_over_an_earlier_rule_violation() {
-    // complete-protocol/SR-002: a rule is only judged on a schema-valid message (R2).
+    // a rule is only judged on a schema-valid message.
     let broken =
         with_conflict(&flex_request()).replacen(r#" Revision="1""#, r#" Revision="one""#, 1);
     let e = open(
@@ -167,11 +162,10 @@ fn a_schema_error_wins_over_an_earlier_rule_violation() {
     assert!(e.response(id(9), now()).is_none());
 }
 
-// --- SR-003: never answer responses or TestMessages --------------------------------------
+// --- never answer responses or TestMessages --------------------------------------
 
 #[test]
 fn responses_are_never_answered() {
-    // complete-protocol/SR-003
     let resp = flex_order().reply(Reply::accepted(id(6), now()));
     let xml = Message::from(resp).encode().unwrap().replacen(
         r#"SenderDomain="agr.example""#,
@@ -187,7 +181,6 @@ fn responses_are_never_answered() {
 
 #[test]
 fn test_messages_are_never_rejected_with_a_response() {
-    // complete-protocol/SR-003
     let mut t = test_message();
     t.meta.recipient_domain = "third.example".parse().unwrap();
     let doc = seal(&t.into(), Role::Dso, &dso_key()).unwrap().to_xml();
@@ -196,11 +189,10 @@ fn test_messages_are_never_rejected_with_a_response() {
     assert!(e.response(id(9), now()).is_none());
 }
 
-// --- SR-012: evidence of what was rejected -----------------------------------------------
+// --- evidence of what was rejected -----------------------------------------------
 
 #[test]
 fn a_rejection_keeps_the_verified_sealed_bytes() {
-    // complete-protocol/SR-012
     let mut req = flex_request();
     req.header.meta.recipient_domain = "third.example".parse().unwrap();
     let signed = seal(&req.into(), Role::Dso, &dso_key()).unwrap();
@@ -211,7 +203,7 @@ fn a_rejection_keeps_the_verified_sealed_bytes() {
     assert_eq!(opened.sender_role(), Role::Dso);
 }
 
-// --- SR-004 / SR-005: replay guard -------------------------------------------------------
+// --- replay guard -------------------------------------------------------
 
 fn opened_order(n: u8) -> Opened {
     let mut o = flex_order();
@@ -222,14 +214,14 @@ fn opened_order(n: u8) -> Opened {
 
 #[test]
 fn replay_guard_classifies_duplicates() {
-    // complete-protocol/SR-004
-    let mut guard = ReplayGuard::new(SignedDuration::from_mins(5));
+    let mut guard = ReplayGuard::new().with_max_age(SignedDuration::from_mins(5));
     let first = opened_order(5);
     guard.check(&first, now()).unwrap();
 
     let e = guard.check(&first, now()).unwrap_err();
     assert_eq!(e.reason(), Some(&RejectionReason::AlreadySubmitted));
-    assert!(e.response(id(60), now()).is_some());
+    assert_eq!(e.disposition(), Disposition::Acknowledge);
+    assert!(e.response(id(60), now()).is_none());
 
     let mut other = flex_order();
     other.order_reference = "ORD-OTHER".into();
@@ -242,8 +234,7 @@ fn replay_guard_classifies_duplicates() {
 
 #[test]
 fn replay_guard_refuses_stale_messages_without_remembering_them() {
-    // complete-protocol/SR-004
-    let mut guard = ReplayGuard::new(SignedDuration::from_mins(5));
+    let mut guard = ReplayGuard::new().with_max_age(SignedDuration::from_mins(5));
     let o = opened_order(5);
     let later = now().checked_add(SignedDuration::from_mins(10)).unwrap();
     let e = guard.check(&o, later).unwrap_err();
@@ -258,8 +249,8 @@ fn replay_guard_refuses_stale_messages_without_remembering_them() {
 
 #[test]
 fn replay_guard_forgets_after_the_window() {
-    // complete-protocol/SR-004: an entry leaves only when a replay of it would be stale.
-    let mut guard = ReplayGuard::new(SignedDuration::from_mins(5));
+    // an entry leaves only when a replay of it would be stale.
+    let mut guard = ReplayGuard::new().with_max_age(SignedDuration::from_mins(5));
     guard.check(&opened_order(5), now()).unwrap();
     let later = now().checked_add(SignedDuration::from_mins(6)).unwrap();
     assert!(guard.check(&opened_order(5), later).is_err(), "stale");
@@ -279,8 +270,9 @@ fn replay_guard_forgets_after_the_window() {
 
 #[test]
 fn replay_guard_quota_is_per_sender() {
-    // complete-protocol/SR-005
-    let mut guard = ReplayGuard::new(SignedDuration::from_mins(5)).with_capacity(3);
+    let mut guard = ReplayGuard::new()
+        .with_max_age(SignedDuration::from_mins(5))
+        .with_capacity(3);
     for n in 1..=3 {
         guard.check(&opened_order(n), now()).unwrap();
     }
@@ -411,9 +403,8 @@ fn order_stamped(n: u8, at: uftp::jiff::Timestamp) -> Opened {
 
 #[test]
 fn replay_guard_forgets_in_timestamp_order_not_arrival_order() {
-    // edges-and-ergonomics/SR-006
     let at = |m: i64| now().checked_add(SignedDuration::from_mins(m)).unwrap();
-    let mut guard = ReplayGuard::new(SignedDuration::from_mins(15));
+    let mut guard = ReplayGuard::new().with_max_age(SignedDuration::from_mins(15));
     let newer = order_stamped(81, at(10));
     guard.check(&newer, at(10)).unwrap();
     guard.check(&order_stamped(82, at(0)), at(10)).unwrap(); // delayed, arrives second
@@ -482,7 +473,7 @@ fn only_key_lookup_and_rate_limits_are_temporary() {
 
 #[test]
 fn a_guard_with_an_entry_is_not_empty() {
-    let mut guard = ReplayGuard::new(SignedDuration::from_mins(5));
+    let mut guard = ReplayGuard::new().with_max_age(SignedDuration::from_mins(5));
     assert!(guard.is_empty());
     guard.check(&opened_order(5), now()).unwrap();
     assert!(!guard.is_empty());
@@ -497,7 +488,9 @@ fn a_reason_converts_to_its_text() {
 fn a_full_quota_says_when_to_retry() {
     // readable-refusals: the oldest entry (12:00) leaves a 15-minute window at 12:15.
     let at = |m: i64| now().checked_add(SignedDuration::from_mins(m)).unwrap();
-    let mut guard = ReplayGuard::new(SignedDuration::from_mins(15)).with_capacity(2);
+    let mut guard = ReplayGuard::new()
+        .with_max_age(SignedDuration::from_mins(15))
+        .with_capacity(2);
     guard.check(&order_stamped(91, at(0)), at(0)).unwrap();
     guard.check(&order_stamped(92, at(5)), at(5)).unwrap();
     let e = guard.check(&order_stamped(93, at(6)), at(6)).unwrap_err();

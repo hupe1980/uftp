@@ -1,4 +1,4 @@
-//! Differential conformance with LF Energy's shapeshifter-core 3.7.0: an independent
+//! Differential conformance with LF Energy's shapeshifter-core 4.0.0: an independent
 //! implementation votes on what uftp writes and decides. The tests are ignored: they need
 //! the harness in `interop/`.
 //!
@@ -31,7 +31,7 @@ fn file_name(index: usize, m: &Message) -> String {
     format!("{:02}-{}.xml", index + 1, m.type_name())
 }
 
-/// Where Shapeshifter 3.7.0 and uftp disagree, and whose the fault is. Every type not
+/// Where Shapeshifter 4.0.0 and uftp disagree, and whose the fault is. Every type not
 /// listed must be accepted, and its re-signed copy must open in uftp unchanged.
 fn expected_disagreements() -> BTreeMap<&'static str, (&'static str, &'static str)> {
     BTreeMap::new()
@@ -84,7 +84,7 @@ fn write() {
 #[test]
 #[ignore = "reads the harness output; see interop/README.md"]
 fn check() {
-    // shapeshifter-conformance/SR-002: tampered copies refused; every re-signed copy is
+    // tampered copies refused; every re-signed copy is
     // compared with the message uftp wrote.
     let verdicts =
         std::fs::read_to_string(work().join("verdicts.tsv")).expect("run interop/run.sh first");
@@ -323,10 +323,10 @@ fn rule_cases() -> Vec<Case> {
         offer_with(vec![opt("A", "180.00", -500_000)]),
         Agr,
     ));
-    // SH-03: an ISP without the optional Disposition attribute.
+    // An ISP without the optional Disposition attribute (SH-03, before 4.0.0).
     let mut none = flex_request();
     none.isps[1].disposition = None;
-    cases.push(case("sh03-isp-without-disposition", none, Dso));
+    cases.push(case("isp-without-disposition", none, Dso));
 
     let settlement = || Message::from(flex_settlement());
     cases.push(patch(
@@ -382,8 +382,8 @@ fn rule_cases() -> Vec<Case> {
     cases
 }
 
-/// What uftp says: `open`, the market of the stubs (PT15M, Europe/Amsterdam), and
-/// `check_against` the referenced message where there is one.
+/// What uftp says: `open`, the market of the stubs (PT15M, Europe/Amsterdam),
+/// `check_against` the referenced message where there is one, and `check_periods`.
 fn uftp_verdict(doc: &str, refs: &[Message]) -> String {
     let refused = |e: &Rejection| {
         format!(
@@ -423,17 +423,20 @@ fn uftp_verdict(doc: &str, refs: &[Message]) -> String {
     };
     let checked = match opened.message() {
         Message::FlexOffer(o) => match o.flex_request_message_id.and_then(find) {
-            Some(Message::FlexRequest(r)) => o.check_against(r),
+            Some(Message::FlexRequest(r)) => o.check_against(r, now()),
             _ => Ok(()),
         },
         Message::FlexOrder(o) => match o.flex_offer_message_id.and_then(find) {
-            Some(Message::FlexOffer(r)) => o.check_against(r),
+            Some(Message::FlexOffer(r)) => o.check_against(r, now()),
             _ => Ok(()),
         },
         Message::FlexOfferRevocation(o) => match find(o.flex_offer_message_id) {
-            Some(Message::FlexOffer(r)) => o.check_against(r),
+            Some(Message::FlexOffer(r)) => o.check_against(r, now()),
             _ => Ok(()),
         },
+        // Shapeshifter always checks the periods; for a uftp CRO it is a choice.
+        Message::AgrPortfolioUpdate(u) => u.check_periods(),
+        Message::DsoPortfolioUpdate(u) => u.check_periods(),
         _ => Ok(()),
     };
     match checked {
@@ -475,10 +478,6 @@ const REASON_MAP: &[(&str, &str)] = &[
     (
         "Lacking Requested disposition",
         "Lacking Requested Disposition",
-    ),
-    (
-        "One or more ISPs with a 'Requested' disposition has no direction",
-        "Requested Power discrepancy",
     ),
     (
         "ExpirationDateTime out of bounds (ISPs related)",
@@ -550,6 +549,11 @@ const RULE_EXCEPTIONS: &[(&str, &str, &str)] = &[
         "theirs SH-10",
     ),
     (
+        "requested-power-discrepancy",
+        "ok",
+        "theirs SH-08: §3.8.2 Requested Power discrepancy not checked",
+    ),
+    (
         "power-discrepancy",
         "ok",
         "theirs SH-08: §3.8.2 Power discrepancy not checked",
@@ -579,17 +583,12 @@ const RULE_EXCEPTIONS: &[(&str, &str, &str)] = &[
         "Price in FlexOffer option is not valid for the given currency",
         "theirs SH-02",
     ),
-    (
-        "sh03-isp-without-disposition",
-        "getDisposition()\" is null",
-        "theirs SH-03",
-    ),
 ];
 
 #[test]
 #[ignore = "reads the harness output; see interop/README.md"]
 fn rules() {
-    // rule-differential/SR-002: every validator ran, except the three that read the clock.
+    // every validator ran, except the three that read the clock.
     let inventory =
         std::fs::read_to_string(work().join("validators.tsv")).expect("run interop/run.sh first");
     let excluded: Vec<&str> = inventory
@@ -606,9 +605,9 @@ fn rules() {
         ]
     );
     let ran = inventory.lines().filter(|l| l.ends_with("\trun")).count();
-    assert_eq!(ran, 38, "validators run: {inventory}");
+    assert_eq!(ran, 37, "validators run: {inventory}");
 
-    // rule-differential/SR-001: compare both verdicts per case. A refusal uftp expects that
+    // compare both verdicts per case. A refusal uftp expects that
     // Shapeshifter accepts, unclassified, fails here.
     let verdicts = std::fs::read_to_string(work().join("rule-verdicts.tsv")).unwrap();
     let mut problems = Vec::new();

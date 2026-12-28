@@ -3,7 +3,8 @@
 use std::str::FromStr;
 
 use jiff::Timestamp;
-use jiff::civil::Date;
+use jiff::civil::{Date, Time};
+use jiff::tz::Offset;
 
 use crate::error::Rejection;
 use crate::isp::{DayGrid, IspSpan};
@@ -22,7 +23,7 @@ pub(crate) struct XsDateTime(pub Timestamp);
 impl FromStr for XsDateTime {
     type Err = Rejection;
     fn from_str(s: &str) -> Result<Self, Rejection> {
-        s.parse::<Timestamp>().map(Self).map_err(|_| {
+        date_time(s).map(Self).ok_or_else(|| {
             Rejection::schema(
                 "[UFTP §4.2.2] date and time including the time zone",
                 format!(
@@ -34,6 +35,79 @@ impl FromStr for XsDateTime {
     }
 }
 
+/// Whether `s` has the shape of `pattern`, in which `0` stands for any digit.
+fn shaped(s: &str, pattern: &str) -> bool {
+    s.len() == pattern.len()
+        && s.bytes().zip(pattern.bytes()).all(|(b, p)| match p {
+            b'0' => b.is_ascii_digit(),
+            p => b == p,
+        })
+}
+
+/// `yyyy-mm-dd`; the XSD has no year 0000.
+fn date(s: &str) -> Option<Date> {
+    if !shaped(s, "0000-00-00") {
+        return None;
+    }
+    s.parse().ok().filter(|d: &Date| d.year() > 0)
+}
+
+/// `yyyy-mm-ddThh:mm:ss(.f+)?(Z|±hh:mm)`. The shape is checked here, because jiff also reads
+/// forms the XSD forbids (a space for the T, a bracketed zone, no seconds). `24:00:00` is the
+/// next day's midnight, and fraction digits past the ninth are cut.
+fn date_time(s: &str) -> Option<Timestamp> {
+    let (local, rest) = s.split_at_checked(19)?;
+    if !shaped(local, "0000-00-00T00:00:00") {
+        return None;
+    }
+    let digits = rest
+        .strip_prefix('.')
+        .map_or(0, |f| f.bytes().take_while(u8::is_ascii_digit).count());
+    let (fraction, offset) = if rest.starts_with('.') {
+        (&rest[1..=digits], &rest[digits + 1..])
+    } else {
+        ("", rest)
+    };
+    if rest.starts_with('.') && digits == 0 {
+        return None;
+    }
+    let offset_seconds = if offset == "Z" {
+        0
+    } else {
+        let sign = match offset.as_bytes().first()? {
+            b'+' => 1,
+            b'-' => -1,
+            _ => return None,
+        };
+        if !shaped(&offset[1..], "00:00") {
+            return None;
+        }
+        let (h, m): (i32, i32) = (offset[1..3].parse().ok()?, offset[4..6].parse().ok()?);
+        if m > 59 || h * 60 + m > 14 * 60 {
+            return None;
+        }
+        sign * (h * 60 + m) * 60
+    };
+    let field = |r: std::ops::Range<usize>| local[r].parse::<i8>().ok();
+    let (hour, minute, second) = (field(11..13)?, field(14..16)?, field(17..19)?);
+    let mut date = date(&local[..10])?;
+    let nanos: i32 = format!("{fraction:0<9.9}").parse().ok()?;
+    let hour = if hour == 24 {
+        if minute != 0 || second != 0 || fraction.bytes().any(|b| b != b'0') {
+            return None;
+        }
+        date = date.tomorrow().ok()?;
+        0
+    } else {
+        hour
+    };
+    let time = Time::new(hour, minute, second, nanos).ok()?;
+    Offset::from_seconds(offset_seconds)
+        .ok()?
+        .to_timestamp(date.to_datetime(time))
+        .ok()
+}
+
 /// An `xs:date` without an offset (`PeriodType`). A Period's time zone is the message's
 /// `TimeZone` attribute, so an offset on the date itself is refused.
 pub(crate) struct XsDate(pub Date);
@@ -41,9 +115,7 @@ pub(crate) struct XsDate(pub Date);
 impl FromStr for XsDate {
     type Err = Rejection;
     fn from_str(s: &str) -> Result<Self, Rejection> {
-        if s.len() == 10
-            && let Ok(d) = s.parse::<Date>()
-        {
+        if let Some(d) = date(s) {
             return Ok(Self(d));
         }
         Err(Rejection::schema(

@@ -41,6 +41,7 @@ doc:
 ci: lint test lean examples doc
     cargo fmt --all --check
     cargo deny --all-features check
+    cargo deny --manifest-path fuzz/Cargo.toml check advisories
     cargo +1.88 check --all-features --locked
 
 # Fuzz the three targets for SECONDS each (needs nightly and cargo-fuzz).

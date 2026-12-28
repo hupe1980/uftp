@@ -1,6 +1,6 @@
 +++
 title = "Receiving"
-description = "How a uftp receiver verifies and checks a UFTP message: two ways to say no, the Endpoint pipeline, HTTP, outbox, replays, and reading trusted XML."
+description = "How uftp verifies and checks a received UFTP message: two ways to say no, the Endpoint pipeline, HTTP, the outbox, retries and replays, trusted XML."
 weight = 40
 +++
 
@@ -32,23 +32,29 @@ verified, never to a domain the message merely names.
 1. **open**: the wrapper, the key lookup, a strict Ed25519 check over exactly the received
    bytes, the schema, the binding of the inner sender to the wrapper's, the role allowed to
    send this type, the type's rules, and the recipient.
-2. **market**, if set: the ISP duration and the time zone's UTC offsets.
-3. **time**: a Flex message whose Period is over, and a request or offer that has expired.
-4. **outbox**, if set: a response must answer a request this endpoint sent.
-5. **replay**: the same message twice is *Already Submitted*; the same id with other content is
-   *Duplicate Identifier*.
+2. **replay**: a message older than a day, or one accepted before; see
+   [Retries and replays](#retries-and-replays).
+3. **market**, if set: the ISP duration and the time zone's UTC offsets.
+4. **time**: a Flex message whose Period is over, and a request or offer that has expired.
+5. **outbox**, if set: a response must answer a request this endpoint sent.
 
-The replay guard runs last, so it remembers only messages the endpoint accepted. If a message is
-refused, say for its time zone, its corrected resend with the same MessageID is judged afresh.
+Only a message that passes every step is remembered. If a message is refused, say for its time
+zone, its corrected resend with the same MessageID is judged afresh.
 
 ```rust
-let mut endpoint = Endpoint::new(OpenOptions::for_recipient(me), SignedDuration::from_mins(15))
+let mut endpoint = Endpoint::new(OpenOptions::for_recipient(me))
     .with_market(Market { isp_duration: IspDuration::PT15M, time_zone: "Europe/Amsterdam".parse()? })
     .with_outbox(Outbox::new(SignedDuration::from_hours(24)));
 ```
 
-Each step is also public on its own: `open`, `Market::check`, `Message::check_time`,
-`Outbox::check` and `ReplayGuard::check`. Use them separately to build a pipeline of your own.
+`Ok(opened)` means: act on this message, once.
+
+Each step is also public on its own: `open`, `ReplayGuard::check`, `Market::check`,
+`Message::check_time` and `Outbox::check`. Use them separately to build a pipeline of your own.
+
+A CRO can also ask a portfolio update for `check_periods()`: no period ends before it starts,
+and connections lie inside their congestion point's. The specification leaves the consequence
+to the CRO (§3.6.1), so the pipeline does not refuse such an update.
 
 ## Over HTTP
 
@@ -57,8 +63,13 @@ With the `http` feature, a handler on the `http` 1.x types:
 ```rust
 fn handle(endpoint: &mut Endpoint, request: http::Request<Bytes>) -> http::Response<String> {
     let outcome = endpoint.receive_request(&request, now, directory.lookup());
-    if let Err(e) = &outcome {
-        if let Some(answer) = e.response(new_id(), now) { /* seal, then POST it later */ }
+    match &outcome {
+        // Message and receipt in one transaction; if it fails, the sender retries.
+        Ok(opened) => if store(opened, opened.receipt()).is_err() {
+            endpoint.forget(opened);
+            return service_unavailable(); // your 503
+        },
+        Err(e) => if let Some(answer) = e.response(new_id(), now) { /* seal, then POST it later */ },
     }
     uftp::http::response(outcome.as_ref())
 }
@@ -91,14 +102,48 @@ A response is then accepted only if all of these hold:
 Anything else is *Unknown reference*, named after the response's reference attribute, for
 example `FlexOfferMessageID`. `endpoint.outbox()?.request_for(&response)` finds the request.
 
-## Replays
+## Retries and replays
 
-`ReplayGuard` refuses a TimeStamp further than its window from `now`. It tells a
-retransmission (*Already Submitted*) from a reused id (*Duplicate Identifier*) by comparing
-signatures: Ed25519 is deterministic, so the same signed bytes always carry the same
-signature. Its memory is bounded per sender. A sender that fills its quota gets 429 with the
-seconds until its oldest entry leaves the window, and never pushes out another sender's
-entries.
+A sender whose HTTP answer got lost sends the same message again, for at least an hour (App. 4
+§3). The TimeStamp is signed, so every retry carries the original one. `ReplayGuard` tells the
+cases apart by the message's content:
+
+| The message | Refused as | Answer |
+|---|---|---|
+| has the id and content of an accepted one | *Already Submitted* | 200, no response: it counts as delivered |
+| has the id of an accepted one, other content | *Duplicate Identifier* | 200, then a Rejected response |
+| is stamped over 24 hours ago, or over 5 minutes ahead | too old, or the clocks differ | 200, then a Rejected response |
+| comes from a sender with 100,000 remembered messages | over quota | 429 with `Retry-After` |
+
+A copy is recognised even after the offer in it has expired, and when the sender signed it again
+with a new key. Change the limits with a guard of your own:
+
+```rust
+let guard = ReplayGuard::new()
+    .with_max_age(SignedDuration::from_hours(48))
+    .with_capacity(10_000);
+let endpoint = Endpoint::new(options).with_replay_guard(guard);
+```
+
+### When you do not keep a message
+
+`receive` remembers a message before you have stored it. If storing fails, call
+`endpoint.forget(&opened)` and answer 503: the retry is then accepted. Do the same when you
+refuse a message for a reason of your own, so that its correction may reuse the MessageID.
+Finish storing one message before you receive the next, or a copy arriving in between is
+acknowledged too early.
+
+### After a restart
+
+The memory is in the process. Store each message's `opened.receipt()` (sender, id, TimeStamp,
+SHA-256) with the message, and give those of the last 24 hours back:
+
+```rust
+let guard = ReplayGuard::new().with_receipts(stored_receipts);
+```
+
+Without them, a message accepted before the restart is accepted again. Rebuild the outbox the
+same way, with `endpoint.sent(&message, sent_at)` for each stored request.
 
 A FlexSettlement is answered after checking it against your orders; see
 [Settling](@/docs/settling.md).

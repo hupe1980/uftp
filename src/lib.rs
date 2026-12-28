@@ -38,10 +38,7 @@
 //! let document = seal(&request.clone().into(), Role::Dso, &dso_key)?.to_xml();
 //!
 //! // The aggregator receives it: every check, in the order the protocol needs.
-//! let mut endpoint = Endpoint::new(
-//!     OpenOptions::for_recipient("agr.example".parse()?),
-//!     SignedDuration::from_mins(15),
-//! );
+//! let mut endpoint = Endpoint::new(OpenOptions::for_recipient("agr.example".parse()?));
 //! let opened = endpoint.receive(document.as_bytes(), now, directory.lookup())?;
 //! let received: FlexRequest = opened.into_message().try_into()?;
 //! assert_eq!(received, request);
@@ -59,11 +56,15 @@
 //! [`Endpoint::receive`] runs, in this order:
 //! 1. [`open`]: a strict signature check over exactly the received bytes, then the schema,
 //!    the sender binding, the sender's role, the type's rules and the recipient;
-//! 2. the [`Market`]'s ISP duration and time zone, if set;
-//! 3. [`Message::check_time`];
-//! 4. the [`Outbox`], if set: a response must answer a request this endpoint
-//!    [sent](Endpoint::sent);
-//! 5. the [`ReplayGuard`], last, so it remembers only messages it accepted.
+//! 2. the [`ReplayGuard`]: too old, or accepted before;
+//! 3. the [`Market`]'s ISP duration and time zone, if set;
+//! 4. [`Message::check_time`];
+//! 5. the [`Outbox`], if set: a response must answer a request this endpoint
+//!    [sent](Endpoint::sent).
+//!
+//! Only a message that passes them all is remembered. `Ok` means: act on it, once. Store
+//! the message with its [`Opened::receipt`]; if that fails, [`Endpoint::forget`] it and
+//! answer 503. After a restart, [`ReplayGuard::with_receipts`] restores the memory.
 //!
 //! Each step is public on its own. With the `http` feature, `Endpoint::receive_request`
 //! checks the headers before the body, and `uftp::http::response` writes the answer.
@@ -86,6 +87,7 @@
 //! | the sender's key cannot be looked up | 419, retry | nothing else |
 //! | the sender is over its quota | 429, [`Rejection::retry_after`] | nothing else |
 //! | valid, verified, but it breaks a rule | 200 | seal and send [`Rejection::response`] |
+//! | a copy of an accepted message | 200 | nothing else |
 //!
 //! The Rejected response goes to the sender whose signature verified, never to a domain the
 //! message merely names. Its [`RejectionReason`] is one of the specification's 38;
@@ -198,7 +200,7 @@ pub use outbox::Outbox;
 pub use reason::RejectionReason;
 #[cfg(feature = "cs1")]
 #[cfg_attr(docsrs, doc(cfg(feature = "cs1")))]
-pub use replay::ReplayGuard;
+pub use replay::{Receipt, ReplayGuard};
 pub use types::{
     AcceptedDisputed, AcceptedRejected, ActivationFactor, Amount, AvailableRequested, Currency,
     Ean, EntityAddress, InternetDomain, IspDuration, MessageUuid, MeteringProfileType,

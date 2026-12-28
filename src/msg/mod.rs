@@ -51,7 +51,7 @@ impl DecodeOptions {
 
 /// One message type on the wire. `read` checks only what the XSD expresses; `validate`
 /// checks the specification's rules on top, so a rule failure is known to concern a
-/// schema-valid message (research R2).
+/// schema-valid message.
 pub(crate) trait Wire: Sized {
     const NAME: &'static str;
     const RESPONSE: bool = false;

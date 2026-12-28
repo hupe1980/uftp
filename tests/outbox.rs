@@ -37,7 +37,6 @@ fn a_response_to_a_recorded_request_passes() {
 
 #[test]
 fn a_response_to_an_unknown_request_is_refused_without_an_answer() {
-    // outbox/SR-001
     let e = outbox().check(&answer(), now()).unwrap_err();
     assert_eq!(
         e.reason(),
@@ -61,7 +60,7 @@ fn a_response_to_an_unknown_request_is_refused_without_an_answer() {
 
 #[test]
 fn a_third_party_cannot_answer() {
-    // outbox/SR-001: the request went to other.example; agr.example answers it.
+    // the request went to other.example; agr.example answers it.
     let mut other = flex_request();
     other.header.meta.recipient_domain = "other.example".parse().unwrap();
     let mut out = outbox();
@@ -75,7 +74,7 @@ fn a_third_party_cannot_answer() {
 
 #[test]
 fn a_response_of_the_wrong_type_is_refused() {
-    // outbox/SR-001: a FlexRequestResponse naming a recorded FlexOffer's id.
+    // a FlexRequestResponse naming a recorded FlexOffer's id.
     let mut out = outbox();
     let mut offer = flex_offer();
     offer.header.meta.message_id = id(1); // the id the FlexRequestResponse names
@@ -91,7 +90,7 @@ fn a_response_of_the_wrong_type_is_refused() {
 
 #[test]
 fn a_response_to_another_served_domain_is_refused() {
-    // outbox/SR-001: the request went out from agr-a; the answer is addressed to agr-b.
+    // the request went out from agr-a; the answer is addressed to agr-b.
     let mut out = outbox();
     let mut request = flex_request();
     request.header.meta.sender_domain = "dso-a.example".parse().unwrap();
@@ -114,7 +113,6 @@ fn requests_pass_and_responses_are_not_recorded() {
 
 #[test]
 fn an_entry_leaves_after_the_retention() {
-    // outbox/SR-002
     let mut out = outbox();
     out.record(&flex_request().into(), now());
     assert_eq!(out.len(), 1);
@@ -152,11 +150,11 @@ fn an_endpoint_with_an_outbox_checks_responses() {
     )
     .unwrap()
     .to_xml();
-    let mut plain = Endpoint::new(options.clone(), SignedDuration::from_mins(15));
+    let mut plain = Endpoint::new(options.clone());
     plain.receive(doc.as_bytes(), now(), lookup).unwrap();
     assert!(plain.outbox().is_none());
 
-    let mut e = Endpoint::new(options, SignedDuration::from_mins(15)).with_outbox(outbox());
+    let mut e = Endpoint::new(options).with_outbox(outbox());
     let refused = e.receive(doc.as_bytes(), now(), lookup).unwrap_err();
     assert_eq!(
         refused.reason(),

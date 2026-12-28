@@ -52,6 +52,10 @@ body is read, and a body that is not its Content-Length is refused.
   forged log lines, no bidirectional tricks, no amplification.
 - **Responses must answer what you sent**, with the [outbox](@/docs/receiving.md#the-outbox).
   Without it, a participant could accept a request you never made.
+- **A captured message cannot be replayed**: it is recognised for a day, and refused as too old
+  after that. The memory survives a restart only if you
+  [store the receipts](@/docs/receiving.md#after-a-restart).
+- **A backdated message gains nothing.** Whether an offer had expired is judged by your clock.
 - **Replay memory is bounded per sender.** One sender over its quota gets 429 and cannot evict
   anyone else.
 

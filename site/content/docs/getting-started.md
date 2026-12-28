@@ -11,11 +11,11 @@ If *DSO*, *aggregator*, *ISP* or *congestion point* are new, read
 
 ```toml
 [dependencies]
-uftp = "0.4"
+uftp = "0.5"
 # For an HTTP endpoint on the `http` 1.x types (axum, hyper, reqwest, ureq):
-# uftp = { version = "0.4", features = ["http"] }
+# uftp = { version = "0.5", features = ["http"] }
 # Only the messages, their rules and XML (both ways), without keys or signing:
-# uftp = { version = "0.4", default-features = false }
+# uftp = { version = "0.5", default-features = false }
 ```
 
 Rust 1.88 or later. No build has an async runtime or a network crate.
@@ -73,15 +73,15 @@ replay protection, and a check that a response answers something you sent. `Endp
 all, in the right order:
 
 ```rust
-let mut endpoint = Endpoint::new(OpenOptions::for_recipient(agr_domain), SignedDuration::from_mins(15))
+let mut endpoint = Endpoint::new(OpenOptions::for_recipient(agr_domain))
     .with_market(Market { isp_duration: IspDuration::PT15M, time_zone: "Europe/Amsterdam".parse()? })
     .with_outbox(Outbox::new(SignedDuration::from_hours(24)));
 
 match endpoint.receive(body, now, directory.lookup()) {
-    Ok(opened) => { /* your business logic */ }
+    Ok(opened) => { /* store it with opened.receipt(), then act on it */ }
     Err(e) => {
         // e.http_status() answers the POST. Where the specification wants a business
-        // answer, e.response(id, now) is the signed Rejected response to send back.
+        // answer, e.response(id, now) is the Rejected response to sign and send back.
         if let Some(answer) = e.response(new_id(), now) { /* seal and send */ }
     }
 }

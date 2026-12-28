@@ -1,5 +1,3 @@
-//! decode-unverified/SR-006.
-//!
 //! Arbitrary bytes straight into `Message::decode_unverified`, without a signature per
 //! input. Oracle: anything read encodes, and the encoding reads back equal.
 //! `cargo +nightly fuzz run decode`.

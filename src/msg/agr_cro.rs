@@ -80,16 +80,24 @@ pub struct AgrPortfolioUpdate {
     pub connections: Vec<PortfolioConnection>,
 }
 
-impl Wire for AgrPortfolioUpdate {
-    const NAME: &'static str = "AGRPortfolioUpdate";
-    wire_meta!(meta);
-    fn validate(&self) -> Result<(), Rejection> {
+impl AgrPortfolioUpdate {
+    /// Checks that no connection ends before it starts. A CRO decides itself what to do
+    /// with such periods `[UFTP §3.6.1]`, so [`open`](crate::open) does not refuse them.
+    ///
+    /// # Errors
+    /// `Period out of bounds`, with the connection as its location.
+    pub fn check_periods(&self) -> Result<(), Rejection> {
         for (i, c) in self.connections.iter().enumerate() {
             let path = format!("{}/Connection[{}]", Self::NAME, i + 1);
             check_range(c.start_period, c.end_period, None, &path)?;
         }
         Ok(())
     }
+}
+
+impl Wire for AgrPortfolioUpdate {
+    const NAME: &'static str = "AGRPortfolioUpdate";
+    wire_meta!(meta);
     fn read(el: &Element, _: DecodeOptions) -> Result<Self, Rejection> {
         children(el, Self::NAME, &["Connection"])?;
         require_one(el, Self::NAME, "Connection")?;

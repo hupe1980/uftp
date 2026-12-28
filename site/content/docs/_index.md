@@ -1,6 +1,6 @@
 +++
 title = "Documentation"
-description = "How to build, sign, send and receive UFTP 3.1 messages in Rust with uftp: the protocol, the receive pipeline, interoperability with Shapeshifter, and the specification's gaps."
+description = "Build, sign, send and receive UFTP 3.1 messages in Rust: the protocol, the receive pipeline, Shapeshifter interoperability and the specification's gaps."
 sort_by = "weight"
 template = "section.html"
 +++
